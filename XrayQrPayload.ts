@@ -1,0 +1,62 @@
+export type XrayQrKind = 'profile' | 'subscription';
+export type XrayQrPayload = {kind: XrayQrKind; value: string};
+
+const Link = /^(vless|vmess|trojan|ss|socks|socks5|hy2|hysteria2):\/\//;
+const Subscription = /^(https):\/\/(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?(?:[/?][^#\s\\]*)?$/i;
+const BadChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+const Prefix = 'ava-outbound:';
+const protocols = new Set(['vless','vmess','trojan','shadowsocks','socks','hysteria']);
+
+// A scan only stages a value for review. Existing native validation still runs before network or storage.
+export function classifyXrayQr(raw: unknown): XrayQrPayload | null {
+  if (typeof raw !== 'string' || raw.length > 32768 || BadChars.test(raw)) return null;
+  let value = raw.trim();
+  const sub = value.match(Subscription);
+  if (sub && value.length >= 10 && value.length <= 8192 &&
+      (!sub[3] || (Number(sub[3]) >= 1 && Number(sub[3]) <= 65535))) {
+    value = 'https' + value.slice(5);
+    return {kind:'subscription', value};
+  }
+  if (value.length >= 10 && Link.test(value) && !/\s/.test(value)) return {kind:'profile', value};
+  const prefixed = value.startsWith(Prefix);
+  if (!prefixed && !value.startsWith('{')) return null;
+  try {
+    const data = JSON.parse(prefixed ? value.slice(Prefix.length) : value);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const outbound = prefixed || !data.outbounds ? data :
+      Array.isArray(data.outbounds) && data.outbounds.length === 1 ? data.outbounds[0] : null;
+    if (!outbound || !protocols.has(outbound.protocol) || !outbound.settings ||
+        typeof outbound.settings !== 'object' || Array.isArray(outbound.settings)) return null;
+    // Do not import arbitrary full configs or ambiguous chained/auxiliary outbounds.
+    if (!prefixed && data.outbounds && Object.keys(data).some(k => k !== 'outbounds')) return null;
+    const translated = Prefix + JSON.stringify(outbound);
+    return translated.length <= 32768 ? {kind:'profile',value:translated} : null;
+  } catch { return null; }
+}
+
+export function xrayQrExport(kind: XrayQrKind, raw: string): string | null {
+  const match = classifyXrayQr(raw);
+  if (!match || match.kind !== kind) return null;
+  if (kind === 'profile' && match.value.startsWith(Prefix)) {
+    return '{"outbounds":[' + match.value.slice(Prefix.length) + ']}';
+  }
+  return match.value;
+}
+
+export type QrMatrix = {size: number; bits: string};
+export function qrDrawing(matrix: QrMatrix): {size: number; d: string} | null {
+  const {size, bits} = matrix;
+  if (!Number.isInteger(size) || size < 29 || size > 185 ||
+      typeof bits !== 'string' || bits.length !== size * size || /[^01]/.test(bits)) return null;
+  const rows: string[] = [];
+  for (let y=0; y<size; y++) {
+    for (let x=0; x<size;) {
+      if (bits[y*size+x] === '0') { x++; continue; }
+      const start = x++;
+      while (x<size && bits[y*size+x] === '1') x++;
+      const width = x-start;
+      rows.push(`M${start} ${y}h${width}v1h-${width}z`);
+    }
+  }
+  return {size, d:rows.join('')};
+}

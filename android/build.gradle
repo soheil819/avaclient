@@ -1,0 +1,31 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+  repositories {
+    google()
+    mavenCentral()
+  }
+  dependencies {
+    classpath('com.android.tools.build:gradle')
+    classpath('com.facebook.react:react-native-gradle-plugin')
+    classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
+  }
+}
+
+allprojects {
+  repositories {
+    maven { url = uri(rootProject.file('vendor-maven')); content {
+      includeGroup('com.wireguard.android')
+      includeVersion('androidx.collection','collection','1.5.0')
+      includeVersion('androidx.collection','collection-jvm','1.5.0')
+      includeVersion('androidx.annotation','annotation','1.9.1')
+      includeVersion('androidx.annotation','annotation-jvm','1.9.1')
+    } }
+    google()
+    mavenCentral()
+    maven { url 'https://www.jitpack.io' }
+  }
+}
+
+apply plugin: "expo-root-project"
+apply plugin: "com.facebook.react.rootproject"

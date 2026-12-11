@@ -1,0 +1,102 @@
+import {isRtlLanguage, type AppLanguage} from './AppLanguage';
+import {componentText, type ComponentLabel} from './ComponentTranslations';
+import React,{useEffect,useState} from 'react';
+import {Pressable,StyleSheet,View} from 'react-native';
+import Svg,{Path} from 'react-native-svg';
+import {ControlLabel,Text,TextInput} from './AvaText';
+import {getLayoutTokens,type ColorScheme,type LayoutTheme} from './AvaTheme';
+import {useXraySettings} from './XraySettings';
+
+function normalizePort(input:string) {
+  return input.trim().replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d.charCodeAt(0)>=0x6f0?0x6f0:0x660)));
+}
+function parsePort(input:string) {
+  const clean=normalizePort(input);
+  const number=Number(clean);
+  return /^\d{4,5}$/.test(clean)&&number>=1024&&number<=65535?number:null;
+}
+export default function LocalProxySettings({layoutTheme,colorScheme,language='fa'}:{layoutTheme:LayoutTheme;colorScheme?:ColorScheme;language?:AppLanguage}){
+  const t = (fa:ComponentLabel) => componentText(language,fa);
+  const rtl = isRtlLanguage(language);
+  const textDirection = {textAlign:rtl?'right' as const:'left' as const};
+  const rowDirection = {flexDirection:rtl?'row-reverse' as const:'row' as const};
+
+  const {localProxy,setLocalProxy}=useXraySettings();
+  const [expanded,setExpanded]=useState(false);
+  const [enabled,setEnabled]=useState(localProxy.enabled);
+  const [socks,setSocks]=useState(String(localProxy.socks));
+  const [http,setHttp]=useState(String(localProxy.http));
+  const [saving,setSaving]=useState(false);
+  const [notice,setNotice]=useState<{text:string;error?:boolean}|null>(null);
+  useEffect(()=>{
+    setEnabled(localProxy.enabled);setSocks(String(localProxy.socks));setHttp(String(localProxy.http));
+  },[localProxy]);
+  const palette=getLayoutTokens(layoutTheme,colorScheme);
+  const control={borderRadius:palette.controlRadius,backgroundColor:palette.panelAlt,borderColor:palette.line};
+  const save=async()=>{
+    if(saving)return;
+    const s=parsePort(socks),h=parsePort(http);
+    if(enabled&&(!s||!h||s===h)){
+      setNotice({error:true,text:t("دو پورت متفاوت بین ۱۰۲۴ تا ۶۵۵۳۵ وارد کن.")});return;
+    }
+    setSaving(true);setNotice(null);
+    try{
+      await setLocalProxy(s && h && s!==h ? {enabled,socks:s,http:h} : {...localProxy,enabled});
+      setNotice({text:t("ذخیره شد. از اتصال بعدی Xray اعمال می‌شه.")});
+    }catch{setNotice({error:true,text:t("تنظیمات ذخیره نشد. دوباره امتحان کن.")});}
+    finally{setSaving(false);}
+  };
+  return <View style={[styles.card,{borderRadius:palette.surfaceRadius,borderColor:palette.line,backgroundColor:palette.panel}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded}} onPress={()=>setExpanded(!expanded)}
+      style={({pressed})=>[styles.header,rowDirection,control,pressed&&styles.pressed]}>
+      <Text style={[styles.title,textDirection,{color:palette.ink,flex:1}]}>{t("پروکسی محلی")}</Text>
+      <View style={[styles.headerMeta,rowDirection]}>
+        <View style={[styles.statusBadge,{backgroundColor:localProxy.enabled?palette.accentSoft:palette.panel,borderColor:localProxy.enabled?palette.accent:palette.line}]}>
+          <Text style={[styles.statusText,{color:localProxy.enabled?palette.accent:palette.muted}]}>{localProxy.enabled?t("روشن"):t("خاموش")}</Text>
+        </View>
+        <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
+          <Path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={palette.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+        </Svg>
+      </View>
+    </Pressable>
+    {expanded&&<>
+      <Text style={[styles.note,textDirection,{color:palette.muted}]}>{t("فقط هنگام اتصال Xray و فقط برای برنامه‌های همین گوشی در دسترسه. برای اعمال تغییرات، یک بار قطع و دوباره وصل کن.")}</Text>
+      <Pressable accessibilityRole="switch" accessibilityLabel={t("فعال‌سازی پروکسی محلی")} accessibilityState={{checked:enabled,disabled:saving}}
+        disabled={saving} onPress={()=>{setEnabled(!enabled);setNotice(null);}} style={({pressed})=>[styles.header,rowDirection,control,enabled&&{backgroundColor:palette.accentSoft,borderColor:palette.accent},pressed&&!saving&&styles.pressed]}>
+        <Text style={[styles.title,textDirection,{color:palette.ink}]}>{t("فعال‌سازی")}</Text><Text style={{color:enabled?palette.accent:palette.muted,fontWeight:'700'}}>{enabled?t("روشن"):t("خاموش")}</Text>
+      </Pressable>
+      {enabled&&<>
+        <Text selectable style={[styles.address,{color:palette.ink}]}>127.0.0.1</Text>
+        <View style={[styles.fields,rowDirection]}>
+          {([['SOCKS5',socks,setSocks],['HTTP',http,setHttp]] as const).map(([label,value,setter])=>
+            <View key={label} style={styles.field}>
+              <Text style={[styles.title,textDirection,{color:palette.ink}]}>{t("پورت ")+label}</Text>
+              <TextInput value={value} onChangeText={v=>{setter(v);setNotice(null);}} accessibilityLabel={t("پورت ")+label} maxLength={5}
+                keyboardType="number-pad" editable={!saving} style={[styles.input,control,{color:palette.ink,backgroundColor:palette.field,fontFamily:'monospace',writingDirection:'ltr'}]} />
+            </View>)}
+        </View>
+        <Text style={[styles.note,textDirection,{color:palette.muted}]}>{t("این آدرس رو دستی در برنامهٔ موردنظر وارد کن. پروکسی TCP است و از وای‌فای قابل دسترسی نیست.")}</Text>
+      </>}
+      <Pressable accessibilityRole="button" disabled={saving} accessibilityState={{disabled:saving}} onPress={()=>void save()}
+        style={({pressed})=>[styles.save,{backgroundColor:palette.accent,borderRadius:palette.controlRadius},pressed&&!saving&&styles.pressed,saving&&{opacity:.55}]}>
+        <ControlLabel style={[styles.title,textDirection,{color:palette.actionInk,textAlign:'center'}]}>{saving?t("در حال ذخیره…"):t("ذخیرهٔ پروکسی محلی")}</ControlLabel>
+      </Pressable>
+      {!!notice&&<Text accessibilityLiveRegion="polite" style={[styles.note,textDirection,{color:notice.error?palette.danger:palette.success}]}>{notice.text}</Text>}
+    </>}
+  </View>;
+}
+const styles=StyleSheet.create({
+  card:{padding:14,borderWidth:1,gap:10},
+  title:{fontSize:15,fontWeight:'800',textAlign:'right'},
+  note:{fontSize:13,lineHeight:21,textAlign:'right'},
+  header:{direction:'ltr',flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',paddingHorizontal:12,minHeight:46,borderWidth:1,gap:8},
+  headerMeta:{direction:'ltr',alignItems:'center',gap:8,flexShrink:0},
+  statusBadge:{paddingHorizontal:8,paddingVertical:2,borderRadius:999,borderWidth:1},
+  statusText:{fontSize:11.5,fontWeight:'700'},
+  pressed:{opacity:.78},
+  address:{textAlign:'center',writingDirection:'ltr',fontSize:17,fontWeight:'800'},
+  fields:{direction:'ltr',flexDirection:'row-reverse',gap:10},
+  field:{flex:1,minWidth:0,gap:4},
+  input:{borderWidth:1,minHeight:46,padding:8,textAlign:'center',writingDirection:'ltr'},
+  save:{minHeight:46,justifyContent:'center',alignItems:'center',padding:8},
+});

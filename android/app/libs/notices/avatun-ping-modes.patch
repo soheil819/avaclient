@@ -1,0 +1,147 @@
+diff --git a/invoke.go b/invoke.go
+index 6156973..67613e8 100644
+--- a/invoke.go
++++ b/invoke.go
+@@ -223,11 +223,14 @@ func invokePingBatch(payload json.RawMessage) string {
+ 		}
+ 	}
+ 
+-	pingBatch := xray.PingBatch
+-	if request.Warm {
+-		pingBatch = xray.PingBatchWarm
++	var results []xray.PingBatchResult
++	if request.Method != "" || request.Mode != "" {
++		results, err = xray.PingBatchCustom(configs, request.Timeout, request.URL, request.Method, request.Mode)
++	} else if request.Warm {
++		results, err = xray.PingBatchWarm(configs, request.Timeout, request.URL)
++	} else {
++		results, err = xray.PingBatch(configs, request.Timeout, request.URL)
+ 	}
+-	results, err := pingBatch(configs, request.Timeout, request.URL)
+ 	if err != nil {
+ 		return encodeInvokeResponse(nil, err)
+ 	}
+diff --git a/invoke_model.go b/invoke_model.go
+index ca2ce43..fb7c2a7 100644
+--- a/invoke_model.go
++++ b/invoke_model.go
+@@ -98,6 +98,8 @@ type PingBatchRequest struct {
+ 	Timeout int                    `json:"timeout,omitempty"`
+ 	URL     string                 `json:"url,omitempty"`
+ 	Warm    bool                   `json:"warm,omitempty"`
++	Method  string                 `json:"method,omitempty"`
++	Mode    string                 `json:"mode,omitempty"`
+ }
+ 
+ type PingBatchItemRequest struct {
+diff --git a/xray/ping_batch.go b/xray/ping_batch.go
+index 58dd80e..efb0307 100644
+--- a/xray/ping_batch.go
++++ b/xray/ping_batch.go
+@@ -68,6 +68,30 @@ func pingBatch(
+ 	timeout int,
+ 	targetURL string,
+ 	warm bool,
++) ([]PingBatchResult, error) {
++	return pingBatchWith(items, timeout, targetURL,
++		func(server *core.Instance, tag string) PingBatchResult {
++			return probeOutbound(server, tag, timeout, targetURL, warm)
++		})
++}
++
++// PingBatchCustom runs explicitly selected HTTP probes over each Xray outbound.
++// It avoids redirect traversal and reports the faster successful request.
++func PingBatchCustom(items []PingBatchItem, timeout int, targetURL, method, mode string) ([]PingBatchResult, error) {
++	if method != http.MethodGet && method != http.MethodHead {
++		return nil, errors.New("invalid ping method")
++	}
++	if mode != "keepalive" && mode != "double" && mode != "single" {
++		return nil, errors.New("invalid ping mode")
++	}
++	return pingBatchWith(items, timeout, targetURL,
++		func(server *core.Instance, tag string) PingBatchResult {
++			return probeOutboundMode(server, tag, timeout, targetURL, method, mode)
++		})
++}
++
++func pingBatchWith(items []PingBatchItem, timeout int, targetURL string,
++	probe func(*core.Instance, string) PingBatchResult,
+ ) ([]PingBatchResult, error) {
+ 	if err := validatePingBatchRequest(items, timeout, targetURL); err != nil {
+ 		return nil, err
+@@ -123,13 +147,7 @@ func pingBatch(
+ 		go func() {
+ 			defer workers.Done()
+ 			for item := range jobs {
+-				results[item.resultIndex] = probeOutbound(
+-					server,
+-					item.outboundTag,
+-					timeout,
+-					targetURL,
+-					warm,
+-				)
++				results[item.resultIndex] = probe(server, item.outboundTag)
+ 			}
+ 		}()
+ 	}
+@@ -457,6 +475,60 @@ func timeHead(
+ 	return PingBatchResult{Success: true, Delay: time.Since(start).Milliseconds()}
+ }
+ 
++func probeOutboundMode(server *core.Instance, tag string, timeout int, targetURL, method, mode string) PingBatchResult {
++	var dialed atomic.Bool
++	transport := &http.Transport{
++		DisableKeepAlives: mode != "keepalive",
++		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
++			if network != "tcp" && network != "tcp4" && network != "tcp6" {
++				return nil, errors.New("invalid probe network")
++			}
++			if mode == "keepalive" && dialed.Swap(true) {
++				return nil, errors.New("probe connection is not reusable")
++			}
++			destination, err := xrayNet.ParseDestination("tcp:" + address)
++			if err != nil {
++				return nil, err
++			}
++			return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), server, destination)
++		},
++	}
++	defer transport.CloseIdleConnections()
++	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
++	defer cancel()
++	best := measurePing(ctx, transport, targetURL, method)
++	if mode != "single" && ctx.Err() == nil {
++		second := measurePing(ctx, transport, targetURL, method)
++		if second.Success && (!best.Success || second.Delay < best.Delay) {
++			best = second
++		}
++	}
++	return best
++}
++
++func measurePing(ctx context.Context, transport http.RoundTripper, targetURL, method string) PingBatchResult {
++	req, err := http.NewRequestWithContext(ctx, method, targetURL, nil)
++	if err != nil || req.URL.User != nil {
++		return failedPingBatchResult(nodep.PingDelayError, errors.New("invalid probe URL"))
++	}
++	started := time.Now()
++	res, err := transport.RoundTrip(req)
++	if err != nil {
++		if ctx.Err() != nil {
++			return failedPingBatchResult(nodep.PingDelayTimeout, ctx.Err())
++		}
++		return failedPingBatchResult(nodep.PingDelayError, err)
++	}
++	delta := time.Since(started).Milliseconds()
++	if method == http.MethodGet {
++		// Read a bounded body so a small probe response is reusable, never download
++		// arbitrarily large content. A nonreusable connection keeps the first result.
++		_, _ = io.CopyN(io.Discard, res.Body, 65537)
++	}
++	_ = res.Body.Close()
++	return PingBatchResult{Success: true, Delay: delta}
++}
++
+ func failedPingBatchResult(delay int64, err error) PingBatchResult {
+ 	if delay != nodep.PingDelayTimeout {
+ 		delay = nodep.PingDelayError

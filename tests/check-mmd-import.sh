@@ -1,0 +1,160 @@
+#!/bin/bash
+# Run after compileReleaseKotlin, against the actual Android fetch() adapter.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+j=${JAVA_HOME:?}/bin
+gradle=${GRADLE_USER_HOME:-"$HOME/.gradle"}/caches/modules-2/files-2.1
+arr=()
+for spec in 'com.squareup.okhttp3/okhttp/4.9.2:okhttp-4.9.2.jar' 'com.squareup.okio/okio/2.9.0:okio-jvm-2.9.0.jar' 'org.jetbrains.kotlin/kotlin-stdlib/2.1.20:kotlin-stdlib-2.1.20.jar' 'org.json/json/20230227:json-20230227.jar'; do
+  f=$(find "$gradle/${spec%:*}" -name "${spec#*:}")
+  test -n "$f"
+  arr+=("$f")
+done
+d=$(mktemp -d)
+trap 'rm -rf -- "$d"' EXIT
+classes="$PWD/android/app/build/tmp/kotlin-classes/release"
+cp="$d:$classes:$(IFS=:;echo "${arr[*]}"):${ANDROID_HOME:?}/platforms/android-36/android.jar"
+mkdir -p "$d/android/net" "$d/android/util"
+cat > "$d/android/net/Uri.java" <<'JAVA'
+package android.net;
+public final class Uri {
+  private final java.net.URI value;
+  private Uri(String text){value=java.net.URI.create(text);}
+  public static Uri parse(String s){return new Uri(s);}
+  public String getFragment(){return value.getFragment();}
+  public String getQueryParameter(String key){
+    String q=value.getQuery(); if(q==null)return null;
+    for(String p:q.split("&"))if(p.startsWith(key+"="))return p.substring(key.length()+1);
+    return null;
+  }
+}
+JAVA
+cat > "$d/android/util/Base64.java" <<'JAVA'
+package android.util;
+public final class Base64{
+  public static byte[] decode(String s,int flags){
+    return (flags==8?java.util.Base64.getUrlDecoder():java.util.Base64.getDecoder()).decode(s);
+  }
+}
+JAVA
+cat > "$d/MixedCheck.java" <<'JAVA'
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+import javax.net.ssl.*;
+import com.sun.net.httpserver.*;
+import com.avatun.mobile.XraySubscription;
+import org.json.JSONObject;
+
+public class MixedCheck {
+  static String path="/sub/synthetic";
+  static final String host="vpn.example.test";
+  static final String open="ovpn.synthetic";
+  static final String wg="[Interface]\nPrivateKey = PRIVATE\nAddress = 10.77.0.2/32\nDNS = 192.0.2.1\n";
+  static final String peer="[Peer]\nPublicKey = PUBLIC\nAllowedIPs = 0.0.0.0/0\nEndpoint = "+host+":2222\nPersistentKeepalive = 25\n";
+  static final String awg="Jc = 4\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n";
+  static boolean broken=false;
+  static boolean foreign=false;
+  static int blocked=0;
+  static final List<String> billingRequests = new ArrayList<>();
+  static void need(boolean b,String why){if(!b)throw new AssertionError(why);}
+  static String card(String kind,int p){
+    return "trojan://synthetic-password@"+host+":"+p+"#fixture-"+kind.replace("/","%2F")+"%20user=synthetic%20pass=synthetic-password";
+  }
+  static String data64(String value){return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));}
+  static void send(HttpExchange e,int status,String data)throws IOException{
+    byte[] b=data.getBytes(StandardCharsets.UTF_8);
+    e.sendResponseHeaders(status,b.length);e.getResponseBody().write(b);e.close();
+  }
+  static void handler(HttpExchange e)throws IOException{
+    String base="https://"+e.getRequestHeaders().getFirst("Host");
+    String route=e.getRequestURI().getPath(), accept=e.getRequestHeaders().getFirst("Accept");
+    if(route.matches("/api/v1/ava-service/(?:mmd/)?customer")){
+      String auth=e.getRequestHeaders().getFirst("Authorization");
+      String token="Bearer "+(route.contains("/mmd/")?"A":"B").repeat(43);
+      need(token.equals(auth),"Authorization is scoped to the matching issued subscription");
+      String body=new String(e.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
+      billingRequests.add(route+" "+e.getRequestMethod()+" "+e.getRequestURI().getQuery()+" "+body);
+      e.getResponseHeaders().set("Content-Type","application/json");
+      send(e,200,"{}");
+    }else if(route.equals(path)&&accept.contains("text/html")){
+      String d="<template id=\"subscription-data\" data-sid=\""+path.substring(path.lastIndexOf('/')+1)+"\" data-sub-url=\""+base+path+"\"></template>";
+      for(String key:List.of("ovpn-7-udp","ovpn-7-tcp","wgc-5-0","awg-9-0")){
+        d+="<a class=\"ant-btn sub-config-btn\" href=\""+base+path+"/configs/"+key+"\">config</a>";
+      }
+      d+="<a class=\"sub-config-btn\" href=\"https://elsewhere.invalid"+path+"/configs/awg-10-0\">ignored</a>";
+      d+="<a class=\"sub-config-btn\" href=\""+base+"/sub/different/configs/awg-10-0\">ignored</a>";
+      send(e,200,d);
+    }else if(route.equals(path)){
+      e.getResponseHeaders().set("Subscription-Userinfo","upload=10; download=20; total=100; expire=0; unrelated=ignore");
+      send(e,200,data64(String.join("\n",card("OpenConnect",2083),card("OpenVPN",2082),card("L2TP/IPsec",2095),
+        card("SSTP",587),card("IKEv2",500),card("WireGuard",2222),card("AmneziaWG",2086),card("SSH",2020),"ssh://"+data64("synthetic:synthetic-password@"+host+":2020")+"#ssh",
+        "trojan://synthetic-password@"+host+":443?security=tls#Real%20Trojan",
+        "trojan://ordinary@"+host+":8443#Ordinary%20Trojan")));
+    }else if(route.equals(path+"/configs/wgc-5-0"))send(e,200,wg+peer);
+    else if(route.equals(path+"/configs/awg-9-0"))send(e,broken?502:200,wg+awg+peer.replace(":2222",":2086"));
+    else if(route.matches(path+"/configs/ovpn-7-(udp|tcp)")){
+      String p=route.substring(route.length()-3);
+      String second=foreign?"other.example.test":host;
+      send(e,200,"client\ndev tun\nproto "+p+"\nremote "+host+" 2082\nremote "+second+" 3345\n"+
+        "remote-cert-tls server\nauth-user-pass\nsetenv CLIENT_CERT 0\nsetenv opt data-ciphers AES-256-CBC\ncipher AES-256-CBC\nauth SHA256\nsetenv FRIENDLY_NAME \"Synthetic profile\"\n"+
+        (p.equals("udp")?"explicit-exit-notify 3\n":"")+"<ca>\nSYNTHETIC\n</ca>\n<tls-crypt>\nSYNTHETIC\n</tls-crypt>\n");
+    }else{blocked++;send(e,404,"");}
+  }
+  public static void main(String[] args)throws Exception{
+    KeyStore ks=KeyStore.getInstance("PKCS12");char[] pass="fixturepass".toCharArray();
+    try(InputStream s=new FileInputStream(args[0])){ks.load(s,pass);}
+    KeyManagerFactory k=KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());k.init(ks,pass);
+    SSLContext tls=SSLContext.getInstance("TLS");tls.init(k.getKeyManagers(),null,new SecureRandom());
+    HttpsServer s=HttpsServer.create(new InetSocketAddress("127.0.0.1",0),0);
+    s.setHttpsConfigurator(new HttpsConfigurator(tls));s.createContext("/",MixedCheck::handler);s.start();
+    String link="https://127.0.0.1:"+s.getAddress().getPort()+path;
+    try{
+      var direct=XraySubscription.INSTANCE.fetch(link);
+      var rows=direct.getRows();
+      need("upload=10;download=20;total=100;expire=0".equals(direct.getUsage()),"Only valid numeric account usage survives");
+      need(XraySubscription.INSTANCE.sanitizedUsage("total=10; total=11")==null,"Conflicting usage fields are ambiguous");
+      need("upload=0;download=1".equals(XraySubscription.INSTANCE.sanitizedUsage("upload=0; download=1; total=-1; expire=9999999999999999")),"Invalid usage fields are ignored");
+      var kinds=rows.stream().map(XraySubscription.Row::getKind).toList();
+      need(kinds.equals(List.of("OpenConnect","L2TP/IPsec","SSTP","IKEv2","SSH","TROJAN","TROJAN","OpenVPN UDP","OpenVPN TCP","WireGuard","AmneziaWG")),"Mixed profile kinds: "+kinds);
+      need(rows.stream().noneMatch(r->r.getName().contains("synthetic-password")),"Credentials cannot become row names");
+      need(rows.stream().filter(r->r.getKind().equals("TROJAN")).allMatch(r->r.getProfile()!=null&&r.getNativeConfig()==null),"Genuine Trojan preserved");
+      need(rows.stream().filter(r->r.getKind().equals("L2TP/IPsec")).allMatch(r->r.getNativeConfig()==null&&r.getProfile()==null),"Unsupported L2TP is not dialed");
+      need(rows.stream().filter(r->r.getKind().equals("SSH")).allMatch(r->r.getNativeConfig().contains("2020")&&r.getProfile()==null),"SSH is a single dedicated native proxy record");
+      need(rows.stream().filter(r->r.getKind().startsWith("OpenVPN")).allMatch(r->r.getNativeConfig().contains("synthetic-password")&&r.getNativeConfig().contains("<tls-crypt>")&&!r.getNativeConfig().contains("FRIENDLY_NAME")),"Both authenticated OpenVPN profiles copied after certificate guard");
+      need(rows.stream().filter(r->r.getKind().equals("WireGuard")).allMatch(r->r.getNativeConfig().contains("PersistentKeepalive")),"WG complete");
+      need(rows.stream().filter(r->r.getKind().equals("AmneziaWG")).allMatch(r->r.getNativeConfig().contains("H4 = 4")&&r.getNativeConfig().contains("DNS")),"AWG complete");
+      need(blocked==0,"No unrelated config requests");
+      path="/ava/mmd/sub/"+"A".repeat(43);
+      String proxy="https://127.0.0.1:"+s.getAddress().getPort()+path;
+      need(XraySubscription.INSTANCE.fetch(proxy).getRows().stream().map(XraySubscription.Row::getKind).toList().equals(kinds),"Opaque Ava facade uses identical protocol import");
+      String root=proxy.substring(0,proxy.lastIndexOf("/ava/mmd/sub/"));
+      XraySubscription.INSTANCE.avaService(proxy,null,"next-synthetic");
+      XraySubscription.INSTANCE.avaService(proxy,new JSONObject().put("action","invoice"),null);
+      XraySubscription.INSTANCE.avaService(proxy,new JSONObject().put("action","receipt"),null);
+      XraySubscription.INSTANCE.avaService(root+"/ava/sub/"+"B".repeat(43),null,null);
+      try{XraySubscription.INSTANCE.avaService(root+"/sub/synthetic",new JSONObject(),null);throw new AssertionError("Raw MMD must not carry bearer");}
+      catch(Throwable e){need(e instanceof XraySubscription.ImportError failure&&failure.getCode().equals("E_AVA_LINK"),"Non-Ava MMD rejected before HTTP");}
+      need(billingRequests.equals(List.of(
+        "/api/v1/ava-service/mmd/customer GET history_before=next-synthetic ",
+        "/api/v1/ava-service/mmd/customer POST null {\"action\":\"invoice\"}",
+        "/api/v1/ava-service/mmd/customer POST null {\"action\":\"receipt\"}",
+        "/api/v1/ava-service/customer GET null ")),"Provider-specific history and writes");
+      link=proxy;
+      foreign=true;
+      var mismatched=XraySubscription.INSTANCE.fetch(link).getRows();
+      need(mismatched.stream().filter(r->r.getKind().startsWith("OpenVPN ")).allMatch(r->!r.getNativeConfig().contains("synthetic-password")),"Credential cannot be sent to a different remote host");
+      broken=true;
+      try{XraySubscription.INSTANCE.fetch(link);throw new AssertionError("Must not return partial good list");}
+      catch(Throwable e){need(e instanceof XraySubscription.ImportError failure&&failure.getCode().equals("E_MMD_DOWNLOAD"),"Partial refresh preserves last verified list");}
+      System.out.println("MMD mixed TLS import, full configs, strict hosts, dedupe and refresh tests passed");
+    }finally{s.stop(0);}
+  }
+}
+JAVA
+"$j/keytool" -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 1 -storetype PKCS12 \
+  -keystore "$d/fixture.p12" -storepass fixturepass -keypass fixturepass -dname CN=fixture.invalid -ext SAN=ip:127.0.0.1 >/dev/null 2>&1
+"$j/javac" --add-modules jdk.httpserver -d "$d" -cp "$cp" "$d/android/net/Uri.java" "$d/android/util/Base64.java" "$d/MixedCheck.java"
+"$j/java" --add-modules jdk.httpserver -Djavax.net.ssl.trustStore="$d/fixture.p12" -Djavax.net.ssl.trustStorePassword=fixturepass -cp "$cp" MixedCheck "$d/fixture.p12"

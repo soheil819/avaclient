@@ -1,0 +1,27 @@
+node_modules/
+.expo/
+coverage/
+dist/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+**/build/
+**/.cxx/
+**/.gradle/
+**/local.properties
+*.apk
+*.aab
+*.apks
+*.keystore
+*.jks
+*.p12
+*.pfx
+# Optional verified dependency artifacts, not checked into the source repository.
+android/app/libs/*.aar
+android/app/libs/qr/*.aar
+android/app/libs/qr/*.jar
+android/app/src/main/jniLibs/**/*.so
+android/vendor-maven/**/*.jar
+android/vendor-maven/**/*.aar

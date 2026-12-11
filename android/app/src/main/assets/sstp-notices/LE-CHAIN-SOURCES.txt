@@ -1,0 +1,6 @@
+Public issuer certificates, used only to complete a matching YR2 chain.
+Trust anchors are exclusively those in the platform trust store.
+https://letsencrypt.org/certs/gen-y/int-yr2.pem
+SHA-256 DER 238b85a0099c65b970477d5724f1a1d475ce5058cffe4efa8733899bdb863c47
+https://letsencrypt.org/certs/gen-y/root-yr-by-x1.pem
+SHA-256 DER 072639d0b140d5bffae16ad9c3f6cc6086040621f51ee61a6d46a8915c07cf76

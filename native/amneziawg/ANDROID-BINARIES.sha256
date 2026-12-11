@@ -1,0 +1,4 @@
+62ebb1a32212f7180bb4a4870456d1929a4d2ece9a2086816c2373ea37d73b3e  android/app/src/main/jniLibs/armeabi-v7a/libava-awg-go.so
+e8729aa4308ccbc1565efff8c0adec64924fad95328d6c66a30e704b184263e2  android/app/src/main/jniLibs/x86/libava-awg-go.so
+cb97de8b3739440d8bd80f0c7cbfd3012dd1b1e2456c5df437cb1f5122700cee  android/app/src/main/jniLibs/arm64-v8a/libava-awg-go.so
+9b21e5e5c64dc28952b61666ec444c024a91e83fb84377a7382850d48304d7d0  android/app/src/main/jniLibs/x86_64/libava-awg-go.so

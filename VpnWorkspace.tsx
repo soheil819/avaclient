@@ -1,0 +1,1809 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Image, NativeModules, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import AvaNeonDashboard from './AvaNeonDashboard';
+import {exitLocationPreference,flagCountry,profileFragment} from './AvaMapHints';
+import {HomeMap,mappableCountry,serverCountryName,useExitCountry} from './AvaHomeMap';
+import {ControlLabel, Text, TextInput} from './AvaText';
+import {formatLocale, isRtlLanguage, type AppLanguage} from './AppLanguage';
+import {vpnTranslations} from './VpnTranslations';
+import {vpnErrorTranslations} from './VpnErrorTranslations';
+import XraySubscriptionGesture, {type RevealSide} from './XraySubscriptionGesture';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import Svg, {Path} from 'react-native-svg';
+import { getLayoutTokens, type ColorScheme, type LayoutTheme } from './AvaTheme';
+import SharedSettings, {type ThemeSettingsProps} from './SharedSettings';
+import AvaAccountStrip from './AvaAccountStrip';
+import {AvaAppUpdateBanner,AvaAppUpdateSettings,useAvaAppUpdates} from './AvaAppUpdates';
+import {isAvaIssuedLink,isAvaServiceLink,queryAvaSubscriptionUsername,type AvaImportResult} from './AvaServiceAccount';
+import {awaitingVpn,type Attempt} from './VpnSubmissionState';
+import {XraySettingsPanel, useXraySettings} from './XraySettings';
+import { useXrayBulkProbe } from './useXrayBulkProbe';
+import AndroidVpnSetup from './AndroidVpnSetup';
+import HeaderControl from './HeaderControl';
+import {quickVpn,quickFingerprint} from './QuickVpnBridge';
+import JustDns, {dnsNative, dnsText, initialDns} from './JustDns';
+import LocalProxySettings from './LocalProxySettings';
+import AnyConnectEditor from './AnyConnectEditor';
+import WireGuardClientPanel from './WireGuardClientPanel';
+import ExtraVpnPanel from './ExtraVpnPanel';
+import {componentText} from './ComponentTranslations';
+import VpnProtocolDesign,{SubscriptionProfileGrid,type ProfileDesignItem} from './VpnProtocolDesign';
+import {ScreenHalo, useHomeRates, type Rate} from './VpnHomeDesign';
+import {extraEngines,isExtraEngine,type ExtraEngine} from './ExtraVpnProfiles';
+import XrayQrPreview, {nativeQr, type XrayQrOutput} from './XrayQrPreview';
+import {classifyXrayQr,xrayQrExport,type XrayQrKind} from './XrayQrPayload';
+import {parseSubscriptionNativeArgs,selectSubscriptionDefault,subscriptionNativeEngine,subscriptionRowsForDisplay,type SubscriptionSelectionEngine} from './AvaSubscriptionSelection';
+import {classifyQuickImport,type SubscriptionProvider} from './AvaQuickImport';
+
+type Screen = 'home' | 'dns' | 'protocols' | 'add' | 'setup' | 'library' | 'subscriptions';
+type SetupOrigin = 'home' | 'add' | 'library' | 'protocols';
+const protocolHint: Record<Engine,string> = {
+  xray: 'ساب، لینک تکی یا QR', anyconnect: 'آدرس سرور و اطلاعات ورود',
+  wireguard: 'فایل، متن کانفیگ یا QR', ikev2: 'آدرس سرور و اطلاعات ورود',
+  openvpn: 'فایل یا متن .ovpn', sstp: 'آدرس HTTPS و اطلاعات ورود',
+  amneziawg: 'فایل یا متن .conf', ssh: 'سرور SSH با تونل TUN',
+};
+export type Engine = 'wireguard' | 'ikev2' | 'xray' | 'anyconnect' | ExtraEngine;
+type RuntimeEngine=Engine|'mmdssh';
+const engines = [['xray', 'Xray'], ['anyconnect', 'AnyConnect'], ['wireguard', 'WireGuard'], ['ikev2', 'IKEv2'], ...extraEngines] as const;
+const engineIds = engines.map(([id]) => id);
+const selectableUiEngine=(engine:SubscriptionSelectionEngine):Engine=>engine==='mmdssh'?'ssh':engine;
+const runtimeEngineIds:RuntimeEngine[]=[...engineIds,'mmdssh'];
+type StoredSource = {id: string; kind: 'profile' | 'subscription'; label: string; provider?:SubscriptionProvider};
+type SubscriptionRow = { name: string; kind: string; profile: string | null; nativeConfig?:string };
+type StoredSelection = StoredSource & {value:string; rows:SubscriptionRow[]; selected:number|null;usage?:string|null};
+type RememberedAnyConnect = {server: string; username: string};
+type Phase = 'connected' | 'connecting' | 'reconnecting' | 'disconnected' | 'failed' | 'unsupported' | 'unknown';
+type OpenVpnSummary={hasPassword:boolean;canConnect:boolean;fingerprint?:string};
+type ExtraBridge = {
+  capability(): Promise<boolean>; connect(...args:string[]): Promise<string>; rates?(): Promise<Rate|null>; connectSaved?(profile:string, username:string): Promise<string>;
+  status(): Promise<Phase>; disconnect(): Promise<unknown>;
+  savedProfileSummary?():Promise<OpenVpnSummary|null>; connectStoredProfile?():Promise<boolean>;
+};
+const extraNative: Record<ExtraEngine, ExtraBridge | undefined> = {
+  openvpn:NativeModules.AvaOpenVpn, sstp:NativeModules.AvaSstp,
+  amneziawg:NativeModules.AvaAmneziaWG, ssh:NativeModules.AvaSshVpn,
+};
+const initialStates=Object.fromEntries(runtimeEngineIds.map(id=>[id,'unknown'])) as Record<RuntimeEngine,Phase>;
+const initialCaps=Object.fromEntries(runtimeEngineIds.map(id=>[id,false])) as Record<RuntimeEngine,boolean>;
+const native = {
+  ...extraNative,
+  mmdssh:NativeModules.AvaMmdSsh as undefined|{capability():Promise<boolean>;discoverFingerprint(host:string,port:number):Promise<string>;
+    connect(host:string,port:number,username:string,password:string,fingerprint:string):Promise<boolean>;
+    status():Promise<Phase>;disconnect():Promise<boolean>;rates():Promise<Rate|null>},
+  xray: NativeModules.AvaXray as undefined | {
+    rates(): Promise<Rate|null>; restoreSelection(): Promise<StoredSelection|null>; rememberSelection(id:string|null, value:string|null, rows:string|null, selected:number, usage:string|null): Promise<boolean>;
+    capability(): Promise<boolean>; importSubscription(url: string): Promise<{rows:SubscriptionRow[];usage:string|null}>; connect(profile: string, options: string): Promise<string>; probe(profile: string, options: string): Promise<number>; probeConnected(options:string): Promise<number>; probeBatch(profiles: string[], options: string): Promise<number[]>; listSaved(): Promise<StoredSource[]>; savedSource(id: string): Promise<string | null>; saveSource(id: string | null, kind: StoredSource['kind'], label: string, value: string): Promise<StoredSource>; deleteSaved(id: string): Promise<boolean>; status(): Promise<Phase>; disconnect(): Promise<boolean>;
+  },
+  wireguard: NativeModules.AvaWireGuard as undefined | {
+    capability(): Promise<boolean>; connect(config: string): Promise<string>; status(): Promise<Phase>; disconnect(): Promise<boolean>;
+  },
+  anyconnect: NativeModules.AvaAnyConnect as undefined | {
+    capability(): Promise<boolean>; connect(server: string, username: string, password: string): Promise<string>; status(): Promise<Phase>; disconnect(): Promise<boolean>;
+    rates(): Promise<Rate|null>; remembered(): Promise<RememberedAnyConnect | null>; saveRemembered(server: string, username: string, password: string): Promise<boolean>;
+    connectRemembered(server: string, username: string): Promise<string>; forgetRemembered(): Promise<boolean>;
+  },
+  ikev2: NativeModules.AvaIkev2 as undefined | {
+    capability(): Promise<boolean>; connect(server: string, identity: string, username: string, password: string): Promise<string>; status(): Promise<Phase>; disconnect(): Promise<boolean>; diagnostic?():Promise<string|null>;
+  },
+};
+const readMmdSshRates = () => native.mmdssh?.rates?.() ?? Promise.resolve(null);
+const readXrayRates = () => native.xray?.rates?.() ?? Promise.resolve(null);
+const readOpenVpnRates = () => native.openvpn?.rates?.() ?? Promise.resolve(null);
+const readSstpRates = () => native.sstp?.rates?.() ?? Promise.resolve(null);
+const readAmneziaRates = () => native.amneziawg?.rates?.() ?? Promise.resolve(null);
+const readAnyConnectRates = () => native.anyconnect?.rates?.() ?? Promise.resolve(null);
+const phaseLabel: Record<Phase, string> = {
+  connected: 'وی‌پی‌ان وصل است',
+  connecting: 'در انتظار برقراری اتصال…',
+  reconnecting: 'در حال تلاش برای اتصال مجدد…',
+  disconnected: 'قطع است',
+  failed: 'اتصال برقرار نشد',
+  unsupported: 'در این دستگاه در دسترس نیست',
+  unknown: 'وضعیت اتصال تأیید نشده',
+};
+const errors: Record<string, string> = {
+  E_AWG_BUSY: 'یه درخواست AmneziaWG هنوز در جریانه.',
+  E_AWG_CONFIG: 'کانفیگ AmneziaWG معتبر نیست یا با این هسته سازگار نیست.',
+  E_AWG_CONSENT: 'اجازهٔ VPN داده نشد.',
+  E_AWG_RUNTIME: 'رابط AmneziaWG آماده نشد.',
+  E_OVPN_PROFILE: 'فایل .ovpn یا تنظیمات امنیتی اون در این نسخه پشتیبانی نمی‌شه.',
+  E_OVPN_CREDENTIALS: 'نام کاربری و گذرواژه رو کامل وارد کن.',
+  E_OVPN_AUTH: 'سرور OpenVPN ورود را رد کرد؛ رمز، وضعیت حساب و محدودیت اتصال را بررسی کن.',
+  E_OVPN_CHALLENGE: 'سرور OpenVPN تأیید اضافی خواست که این نسخه پشتیبانی نمی‌کند.',
+  E_OVPN_CERT: 'گواهی سرور OpenVPN قابل تأیید نیست.',
+  E_OVPN_TIMEOUT: 'مهلت اتصال OpenVPN تموم شد.',
+  E_OVPN_CONSENT: 'اجازهٔ VPN داده نشد.',
+  E_OVPN_TUN: 'مسیرهای اعلام‌شدهٔ OpenVPN یا رابط تونل پذیرفته نشد.',
+  E_SSTP_TLS: 'گواهی HTTPS سرور SSTP قابل تأیید نیست.',
+  E_SSTP_AUTH: 'سرور SSTP اطلاعات ورود را نپذیرفت.',
+  E_SSTP_NETWORK: 'دسترسی به سرور SSTP برقرار نشد.',
+  E_SSTP_PROTOCOL: 'سرور مذاکرهٔ SSTP یا PPP را کامل نکرد.',
+  E_SSTP_ROUTES: 'سرور مسیر یا آدرس لازم برای تونل SSTP را نداد.',
+  E_SSTP_INPUT: 'آدرس سرور، نام کاربری و گذرواژهٔ SSTP رو بررسی کن.',
+  E_SSTP_CONSENT: 'اجازهٔ VPN داده نشد.',
+  E_SSTP_TIMEOUT: 'مهلت اتصال SSTP تموم شد.',
+  E_SSH_PROFILE: 'آدرس، اثرانگشت سرور و آدرس TUN یا اطلاعات ورود SSH رو بررسی کن.',
+  E_SSH_HOST_KEY: 'اثر انگشت کلید سرور SSH با مقدار واردشده یکی نیست.',
+  E_SSH_PRIVATE_KEY: 'کلید خصوصی SSH معتبر نیست یا رمزگذاری‌شده است.',
+  E_SSH_TUN_REFUSED: 'سرور کانال TUN رو نپذیرفت؛ تنظیمات PermitTunnel و دسترسی حساب رو بررسی کن.',
+  E_SSH_CONSENT: 'اجازهٔ VPN داده نشد.',
+  E_SSH_TIMEOUT: 'مهلت اتصال SSH تموم شد.',
+  E_OC_INPUT: 'آدرس HTTPS سرور، نام کاربری و گذرواژه را بررسی کنید.',
+  E_OC_TLS: 'گواهی یا نام میزبان سرور قابل تأیید نیست.',
+  E_OC_AUTH: 'ورود پذیرفته نشد یا سرور مرحلهٔ دیگری از احراز هویت می‌خواهد.',
+  E_OC_AUTH_FORM: 'فرم ورود این سرور در پیش‌نمایش AnyConnect پشتیبانی نمی‌شود.',
+  E_OC_NETWORK: 'اتصال به سرور AnyConnect برقرار نشد.',
+  E_OC_ROUTES: 'تنظیمات IP یا مسیرهای اعلام‌شدهٔ سرور در این نسخه پشتیبانی نمی‌شود.',
+  E_OC_CONSENT: 'اجازهٔ VPN داده نشد یا مهلت تأیید تمام شد.',
+  E_OC_TIMEOUT: 'مهلت اتصال به سرور AnyConnect تمام شد.',
+  E_OC_START: 'آماده‌سازی VPN اندروید انجام نشد.',
+  E_OC_CANCELLED: '',
+  E_OC_SAVED_ACCESS: 'خواندن یا ذخیرهٔ امن اطلاعات AnyConnect انجام نشد.',
+  E_OC_SAVED_MISMATCH: 'اطلاعات ذخیره‌شده برای این آدرس و نام کاربری نیست. رمز را وارد کن.',
+  E_SAVED_ACCESS: 'دسترسی به ذخیره‌سازی رمزگذاری‌شده ممکن نبود.',
+  E_SAVED_INVALID: 'نام یا محتوای مورد ذخیره معتبر نیست.',
+  E_SUB_URL: 'لینک ساب باید با https:// شروع شود.',
+  E_SUB_HTTP: 'سرور ساب لینک را نپذیرفت. اعتبار لینک را بررسی کنید.',
+  E_SUB_TLS: 'گواهی HTTPS سرور قابل تأیید نیست.',
+  E_SUB_NETWORK: 'دسترسی به سرور ساب برقرار نشد.',
+  E_SUB_REDIRECT: 'لینک ساب به یک آدرس دیگر هدایت شد. لینک مستقیم HTTPS را بزنید.',
+  E_SUB_SIZE: 'فهرست ساب بزرگ‌تر از حد مجاز است.',
+  E_SUB_FORMAT: 'قالب ساب پشتیبانی نمی‌شود. لینک خروجی V2Ray یا Xray JSON را امتحان کنید.',
+  E_SUB_EMPTY: 'هیچ کانفیگی در این ساب پیدا نشد.',
+  E_XRAY_PROFILE: 'نوع لینک یا تنظیمات امنیتی این کانفیگ پشتیبانی نمی‌شود.',
+  E_XRAY_LINK: 'هستهٔ Xray نتوانست لینک را بخواند. لینک کامل را بررسی کنید.',
+  E_XRAY_SETTINGS: 'لینک خوانده شد، ولی این ترکیب تنظیمات هنوز پشتیبانی نمی‌شود.',
+  E_XRAY_OPTIONS: 'تنظیمات شبکه، برنامه‌ها یا قوانین مسیریابی معتبر نیست.',
+  E_XRAY_PROXY_PORT: 'یکی از پورت‌های پروکسی محلی در حال استفاده‌ست. در تنظیمات پورت رو تغییر بده و دوباره وصل شو.',
+  E_XRAY_PROBE: 'درخواست آزمایشی از این مسیر پاسخ نداد.',
+  E_XRAY_PROBE_BUSY: 'برای تست کانفیگ، اول تونل را قطع کنید.',
+  E_XRAY_CONSENT: 'اجازهٔ VPN داده نشد یا مهلت تأیید تمام شد.',
+  E_CONSENT_DENIED: 'اجازهٔ VPN داده نشد.',
+  E_PERMISSION: 'اجازهٔ VPN داده نشد.',
+  E_INVALID_CONFIG: 'کانفیگ WireGuard معتبر نیست.',
+  E_INVALID_INPUT: 'اطلاعات پروفایل معتبر نیست.',
+  E_NOT_SUPPORTED: 'این پروتکل در این دستگاه در دسترس نیست.',
+  E_BUSY: 'یک درخواست VPN هنوز در حال انجام است.',
+  E_WG_CONFIG: 'کانفیگ WireGuard معتبر نیست.',
+  E_WG_BUSY: 'اول VPN فعلی را قطع کنید.',
+  E_WG_CONSENT: 'اجازهٔ VPN داده نشد.',
+  E_IKEV2_INPUT: 'اطلاعات پروفایل معتبر نیست.',
+  E_IKEV2_CONSENT_DENIED: 'اجازهٔ VPN داده نشد.',
+  E_IKEV2_CONSENT_TIMEOUT: 'مهلت تأیید VPN تمام شد.',
+  E_IKEV2_BUSY: 'یک درخواست VPN هنوز در حال انجام است.',
+  E_IKEV2_CLEANUP: 'حذف پروفایل تأیید نشد؛ در تنظیمات VPN اندروید بررسی کنید.',
+};
+
+function Action({ label, onPress, disabled = false, secondary = false, danger = false }: { label: string; onPress: () => void; disabled?: boolean; secondary?: boolean; danger?: boolean }) {
+  const styles = React.useContext(VpnStyles);
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={({pressed})=>[styles.action, secondary && styles.secondary, danger && styles.dangerAction, pressed && !disabled && styles.pressed, disabled && styles.disabled]}>
+    <ControlLabel style={[styles.actionText, secondary && styles.secondaryText, danger && styles.dangerActionText]}>{label}</ControlLabel>
+  </Pressable>;
+}
+
+const libraryGlyphs = {
+  add: 'M12 5v14M5 12h14',
+  saved: 'M6 4h12v16l-6-4-6 4z',
+  refresh: 'M20 12a8 8 0 1 1-2.1-5.4L21 10m0-5v5h-5',
+  latency: 'M3 12h4l3-6 4 12 3-6h4',
+  stop: 'M6 6h12v12H6z',
+} as const;
+
+function LibraryAction({label,onPress,icon,primary=false,selected=false,disabled=false}: {
+  label:string;onPress:()=>void;icon:keyof typeof libraryGlyphs;primary?:boolean;selected?:boolean;disabled?:boolean;
+}) {
+  const styles=React.useContext(VpnStyles);
+  return <Pressable accessibilityRole="button" accessibilityState={{disabled,selected}} disabled={disabled}
+    onPress={onPress} style={({pressed})=>[styles.libraryControl,(primary||selected)&&styles.selected,
+      pressed&&!disabled&&styles.libraryPressed,disabled&&styles.disabled]}>
+    <Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}>
+      <Path d={libraryGlyphs[icon]} fill="none" stroke={styles.libraryGlyph.color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"/>
+    </Svg>
+    <Text textBreakStrategy="simple" style={styles.libraryControlLabel}>{label}</Text>
+  </Pressable>;
+}
+
+export default function VpnWorkspace({ visible = true, onOpenManager, layoutTheme, colorScheme, onSelectTheme, language = 'fa', onSelectLanguage }: { visible?: boolean; onOpenManager: () => void; language?:AppLanguage; onSelectLanguage?:(language:AppLanguage)=>void } & ThemeSettingsProps) {
+  const rtl = isRtlLanguage(language);
+  const {width:screenWidth,fontScale}=useWindowDimensions();
+  const compactToolbar=screenWidth < 405 || fontScale > 1.3;
+  const stackLibraryControls=screenWidth<348||fontScale>1.3;
+  const styles = React.useMemo(() => makeStyles(layoutTheme, colorScheme, rtl), [layoutTheme, colorScheme, rtl]);
+  const palette = React.useMemo(()=>getLayoutTokens(layoutTheme, colorScheme),[layoutTheme,colorScheme]);
+  const tr = (fa:string,en?:string) => {
+    if (language === 'fa') return fa;
+    const key=fa.trim();
+    const entry=vpnTranslations[key] ?? vpnErrorTranslations[key];
+    const value=entry?.[language] ?? entry?.en ?? en ?? fa.trim();
+    return (fa.match(/^\s*/)?.[0] ?? '')+value+(fa.match(/\s*$/)?.[0] ?? '');
+  };
+  const tx = tr;
+  const message = (value:string) => tr(value);
+  const lookupError = (key:string) => errors[key] ? message(errors[key]) : undefined;
+  const locale = formatLocale(language);
+  const [swipeRow,setSwipeRow] = useState<{index:number;side:Exclude<RevealSide,null>}|null>(null);
+  const [testingEntry,setTestingEntry] = useState<number|null>(null);
+  const [connectedEntry,setConnectedEntry] = useState<number|null>(null);
+  const [activeLatency,setActiveLatency] = useState<number|'loading'|'unavailable'|null>(null);
+  const activeProbeToken = useRef(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsFromUpdate,setSettingsFromUpdate] = useState(false);
+  const updates = useAvaAppUpdates(visible);
+  const [mapBackground,setMapBackground]=useState(true);
+  // Wait for a successful preference read before making any exit IP request.
+  const [exitLocation,setExitLocation]=useState(false);
+  const exitLocationEdited=useRef(false);
+  const [exitSession,setExitSession]=useState<{engine:RuntimeEngine;id:number;safe:boolean;flag:string|null}|null>(null);
+  const exitSequence=useRef(0);
+  const [dashboardViewport,setDashboardViewport]=useState(0);
+  const [dashboardPreludeHeight,setDashboardPreludeHeight]=useState(0);
+  useEffect(()=>{
+    let live=true;
+    void AsyncStorage.multiGet(['avatun.homeMap.v1','avatun.exitLocation.v1']).then(rows=>{
+      if(!live)return;
+      const saved=new Map(rows);
+      const map=saved.get('avatun.homeMap.v1');
+      if(map!=null)setMapBackground(map==='1');
+      if(!exitLocationEdited.current)setExitLocation(exitLocationPreference(saved.get('avatun.exitLocation.v1')));
+    }).catch(()=>undefined);
+    return ()=>{live=false;};
+  },[]);
+  const changeMapBackground=(value:boolean)=>{
+    setMapBackground(value);
+    void AsyncStorage.setItem('avatun.homeMap.v1',value?'1':'0').catch(()=>undefined);
+  };
+  const changeExitLocation=(value:boolean)=>{
+    exitLocationEdited.current=true;
+    setExitLocation(value);
+    void AsyncStorage.setItem('avatun.exitLocation.v1',value?'1':'0').catch(()=>undefined);
+  };
+  const [screen, setScreen] = useState<Screen>('home');
+  const [pickingProfile,setPickingProfile]=useState(false);
+  const [dnsOrigin,setDnsOrigin]=useState<'add'|'protocols'>('protocols');
+  const [setupOrigin, setSetupOrigin] = useState<SetupOrigin>('home');
+  const [mmdOpenVpnDraft,setMmdOpenVpnDraft]=useState<{config:string;username:string;tryId:number}|null>(null);
+  const draftSequence=useRef(0);
+  const [mmdConnected,setMmdConnected]=useState<{target:RuntimeEngine;name:string;row:SubscriptionRow}|null>(null);
+  const go = (next: Screen) => {
+    Keyboard.dismiss();
+    setSwipeRow(null);
+    if(next!=='library')setPickingProfile(false);
+    setScreen(next);
+    requestAnimationFrame(() => viewport.current?.scrollTo({y:0,animated:false}));
+  };
+  const backFromSetup = () => {if(mmdOpenVpnDraft){setMmdOpenVpnDraft(null);setEngine('xray');} go(setupOrigin);};
+  const [ocEditOpen,setOcEditOpen] = useState(false);
+  const [qrOutput,setQrOutput] = useState<XrayQrOutput|null>(null);
+  const [qrBusy,setQrBusy] = useState(false);
+  const [qrNotice,setQrNotice] = useState<{text:string;error?:boolean}|null>(null);
+  const settingsButton = <Pressable accessibilityRole="button" accessibilityLabel={tr("تنظیمات برنامه")} onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }} style={({pressed})=>[styles.compact,pressed&&styles.pressed]}>{compactToolbar ? <Svg width={19} height={19} viewBox="0 0 24 24" accessible={false}><Path d="M4 7h16M4 17h16m-11-3v6m6-16v6" stroke={palette.ink} fill="none" strokeWidth={2} strokeLinecap="round"/></Svg> : <Text style={styles.compactText}>{tr("تنظیمات")}</Text>}</Pressable>;
+  const viewport = useRef<ScrollView>(null);
+  const [cap, setCap] = useState<Record<RuntimeEngine, boolean>>(initialCaps);
+  const [checking, setChecking] = useState(true);
+  const [engine, setEngine] = useState<Engine>('wireguard');
+  const [states, setStates] = useState<Record<RuntimeEngine, Phase>>(initialStates);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const lock = useRef(false);
+  const visibleRef = useRef(visible);
+  useEffect(() => {visibleRef.current = visible;},[visible]);
+  const recentlySubmitted = useRef<Attempt<RuntimeEngine>|null>(null);
+  const [profile, setProfile] = useState('');
+  const [source, setSource] = useState<'subscription' | 'single'>('subscription');
+  const [rows, setRows] = useState<SubscriptionRow[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [selectedNative,setSelectedNative]=useState<number|null>(null);
+  const [visibleRows, setVisibleRows] = useState(35);
+  const [loadingSub, setLoadingSub] = useState(false);
+  const [quickInput,setQuickInput]=useState('');
+  const [quickReturn,setQuickReturn]=useState<'home'|'subscriptions'>('home');
+  const [visibleSubscriptions,setVisibleSubscriptions]=useState(40);
+  const [storedAccount,setStoredAccount]=useState<{id:string;url:string;label:string}|null>(null);
+  useEffect(()=>{if(!visible||screen!=='subscriptions')setStoredAccount(null);},[visible,screen]);
+  useEffect(()=>{if(!visible||screen!=='add')setQuickInput('');},[visible,screen]);
+  const {options} = useXraySettings();
+  const [sort, setSort] = useState<'original' | 'name' | 'delay'>('original');
+  const [refetchUrl, setRefetchUrl] = useState('');
+  const [usage,setUsage]=useState<{url:string;value:string}|null>(null);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [saved, setSaved] = useState<StoredSource[]>([]);
+  const [activeSaved, setActiveSaved] = useState<string | null>(null);
+  const [savedBusy, setSavedBusy] = useState(false);
+  const [draft, setDraft] = useState<{id: string | null; kind: StoredSource['kind']; label: string; value: string} | null>(null);
+  const [bulkResultsCurrent, setBulkResultsCurrent] = useState(false);
+  const probeBulk = useXrayBulkProbe(native.xray ? native.xray.probeBatch.bind(native.xray) : null);
+  const [delays, setDelays] = useState<Record<number, number | null>>({});
+  const [probeFeedback, setProbeFeedback] = useState<{entry?: number; text: string} | null>(null);
+  const [probeDelay, setProbeDelay] = useState<number | null>(null);
+  const [testing, setTesting] = useState(false);
+  const selectedProfile = selected === null ? null : rows[selected]?.profile;
+  const [server, setServer] = useState('');
+  const [identity, setIdentity] = useState('');
+  const [username, setUsername] = useState('');
+  const [secret, setSecret] = useState('');
+  const [ocServer, setOcServer] = useState('');
+  const [ocUsername, setOcUsername] = useState('');
+  const [ocSecret, setOcSecret] = useState('');
+  const [ocRemembered, setOcRemembered] = useState<RememberedAnyConnect | null>(null);
+  const [ocNotice, setOcNotice] = useState('');
+  const [savedOvpn,setSavedOvpn]=useState<OpenVpnSummary|null>(null);
+  const ovpnReads=useRef(0);
+  const refreshSavedOvpn=async()=>{
+    const check=++ovpnReads.current;
+    try {
+      const current=await extraNative.openvpn?.savedProfileSummary?.();
+      if(check===ovpnReads.current) setSavedOvpn(current??null);
+    } catch { if(check===ovpnReads.current) setSavedOvpn(null); }
+  };
+  useEffect(()=>{
+    if(!visible) return;
+    void refreshSavedOvpn();
+    return ()=>{++ovpnReads.current;};
+  },[visible,screen]);
+  const canUseSavedOc = !!ocRemembered && ocRemembered.server === ocServer.trim() && ocRemembered.username === ocUsername.trim();
+
+  useEffect(() => {
+    if (!native.anyconnect) return;
+    let active = true;
+    native.anyconnect.remembered().then(remembered => {
+      if (!active) return;
+      setOcRemembered(remembered);
+      if (remembered) {
+        setOcServer(current => current || remembered.server);
+        setOcUsername(current => current || remembered.username);
+      }
+    }).catch(() => { if (active) setOcNotice(message(errors.E_OC_SAVED_ACCESS)); });
+    return () => { active = false; };
+  }, []);
+
+
+  const fetchStatuses = async () => {
+    const status = await Promise.all(runtimeEngineIds.map(async id => {
+      try {
+        const reported = native[id] ? await native[id]!.status() : 'unsupported';
+        return Object.prototype.hasOwnProperty.call(phaseLabel, reported) ? reported : 'unknown';
+      } catch { return 'unknown'; }
+    }));
+    const next=Object.fromEntries(runtimeEngineIds.map((id, i) => [id, status[i]])) as Record<RuntimeEngine, Phase>;
+    recentlySubmitted.current=awaitingVpn(recentlySubmitted.current,next,Date.now());
+    return next;
+  };
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      setChecking(true);
+      const isAvailable = async (id: RuntimeEngine) => { try { return !!(await native[id]?.capability()); } catch { return false; } };
+      const flags = await Promise.all(runtimeEngineIds.map(isAvailable));
+      const available = Object.fromEntries(runtimeEngineIds.map((id, i) => [id, flags[i]])) as Record<RuntimeEngine, boolean>;
+      if (!active) return;
+      setCap(available);
+      const [next, restored] = await Promise.all([fetchStatuses(),
+        native.xray ? native.xray.restoreSelection().catch(() => null) : null]);
+      if (!active) return;
+      setStates(next);
+      let restoredEngine:Engine|undefined;
+      if (restored) {
+        setActiveSaved(restored.id);
+        setSaved([restored]);
+        setSource(restored.kind === 'subscription' ? 'subscription' : 'single');
+        if (restored.kind === 'subscription') {
+          setRows(restored.rows); setRefetchUrl(restored.value);
+          const chosen=selectSubscriptionDefault(restored.rows,available,{index:restored.selected});
+          setSelected(chosen?.engine==='xray'?chosen.index:null);
+          setSelectedNative(chosen&&chosen.engine!=='xray'?chosen.index:null);
+          if(chosen)restoredEngine=selectableUiEngine(chosen.engine);
+          setUsage(restored.usage?{url:restored.value,value:restored.usage}:null);
+        } else setProfile(restored.value);
+      }
+      setEngine(engineIds.find(id => next[id] === 'connected' || next[id] === 'connecting' || next[id] === 'reconnecting') ?? restoredEngine ?? engineIds.find(id => available[id]) ?? 'xray');
+      setChecking(false);
+    };
+    void init();
+    let inPoll = false;
+    const poll = async () => {
+      if (inPoll || lock.current || !visibleRef.current || AppState.currentState !== 'active') return;
+      inPoll = true;
+      try {
+        const next = await fetchStatuses();
+        if (active && !lock.current) setStates(next);
+      } finally { inPoll = false; }
+    };
+    const id = setInterval(() => void poll(), 2300);
+    const app = AppState.addEventListener('change', state => { if (state === 'active') void poll(); });
+    return () => { active = false; clearInterval(id); app.remove(); };
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    let active=true;
+    void fetchStatuses().then(next => { if (active && !lock.current) setStates(next); });
+    return () => {active=false;};
+  },[visible]);
+
+  const [dns,setDns]=useState(initialDns);
+  const [dnsDraft,setDnsDraft]=useState('');
+  const refreshDns=async()=> {
+    const current=await dnsNative?.dnsVpnStatus().catch(()=>null);
+    if(current) {
+      setDns(current);
+      if(current.resolver) setDnsDraft(current.resolver);
+    }
+  };
+  useEffect(()=>{
+    if(!visible) return;
+    void refreshDns();
+    const id=setInterval(()=>void refreshDns(),1500);
+    const sub=AppState.addEventListener('change',state=>{if(state==='active') void refreshDns();});
+    return ()=>{clearInterval(id);sub.remove();};
+  },[visible]);
+  const dnsLive=dns.phase==='connected'||dns.phase==='connecting'||dns.phase==='stopping';
+  const toggleDns=async(ip:string)=>{
+    if(!dnsNative||lock.current) throw {code:'busy'};
+    lock.current=true;setPending(true);setError('');Keyboard.dismiss();
+    try {
+      const state=await dnsNative.dnsVpnStatus();
+      if(state.phase==='connected') await dnsNative.stopDnsVpn();
+      else {
+        const statesNow=await fetchStatuses();
+        if(recentlySubmitted.current||runtimeEngineIds.some(id=>['connected','connecting','reconnecting'].includes(statesNow[id]))) throw {code:'busy'};
+        await dnsNative.startDnsVpn(ip);
+        quickVpn?.recordQuickVpn?.('dns', ip, null);
+      }
+    } finally {await refreshDns();lock.current=false;setPending(false);}
+  };
+  const activeEngine = runtimeEngineIds.find(id => states[id] === 'connected' || states[id] === 'connecting' || states[id] === 'reconnecting');
+  const refreshActiveLatency = async () => {
+    const bridge = native.xray;
+    const opts = options();
+    if (!bridge || !opts || activeEngine !== 'xray' || states.xray !== 'connected') return;
+    const token = ++activeProbeToken.current;
+    setActiveLatency('loading');
+    try {
+      const ms = await bridge.probeConnected(opts);
+      if (token === activeProbeToken.current) setActiveLatency(Number.isFinite(ms) && ms >= 0 ? ms : 'unavailable');
+    } catch { if (token === activeProbeToken.current) setActiveLatency('unavailable'); }
+  };
+  useEffect(() => {
+    if (visible && screen === 'home' && activeEngine === 'xray' && states.xray === 'connected' && !pending) {
+      void refreshActiveLatency();
+    } else {
+      ++activeProbeToken.current;
+      setActiveLatency(null);
+    }
+    return () => { ++activeProbeToken.current; };
+  },[visible,screen,activeEngine,states.xray,pending,connectedEntry]);
+
+  const openManager = () => {
+    if (lock.current || checking || probeBulk.running || savedBusy) return;
+    setError('');
+    onOpenManager();
+  };
+  const keepSelection = async (id:string|null, value:string|null, entries:SubscriptionRow[]|null = null, index:number|null = null, header:string|null=usage?.url===value?usage.value:null) => {
+    if (!native.xray) return;
+    try {
+      let payload = entries === null ? null : JSON.stringify(entries);
+      let chosen = index ?? -1;
+      // Very large subscriptions retain the chosen route, with an explicit refresh available for the full list.
+      if (payload && payload.length > 450000) {
+        const chosenRow = index === null ? null : entries?.[index];
+        const keep=!!(chosenRow?.profile||chosenRow?.nativeConfig);
+        payload = keep ? JSON.stringify([chosenRow]) : '[]';
+        chosen = keep ? 0 : -1;
+      }
+      if (!await native.xray.rememberSelection(id,value,payload,chosen,header)) throw new Error();
+    } catch { setError(tr("ذخیرهٔ انتخاب فعلی انجام نشد؛ خود لینک‌های ذخیره‌شده پاک نشدن.")); }
+  };
+  const importSubscription = async (urlOverride?: string, knownId?: string, afterScan=false):Promise<AvaImportResult> => {
+    const input = (urlOverride ?? profile).trim();
+    if (lock.current || probeBulk.running || !native.xray || !input)
+      return {ok:false,error:tx('دریافت ساب در حال حاضر ممکن نیست.','Subscription import is not available right now.')};
+    if (!input.startsWith('https://')) {
+      const error=message(errors.E_SUB_URL);setError(error);return {ok:false,error};
+    }
+    lock.current = true;
+    setLoadingSub(true); setError(''); Keyboard.dismiss();
+    try {
+      const {rows:loaded,usage:header} = await native.xray.importSubscription(input);
+      let preferred = knownId || (input === refetchUrl ? activeSaved : null);
+      if(!preferred){
+        try {
+          const label=nextSubscriptionLabel();
+          preferred=(await native.xray.saveSource(null,'subscription',label,input)).id;
+          void native.xray.listSaved().then(setSaved).catch(()=>undefined);
+        } catch {
+          const error=tr("فهرست دریافت شد، ولی ساب ذخیره نشد.");
+          setError(error);
+          return {ok:false,error};
+        }
+      }
+      setSwipeRow(null);
+      setRows(loaded);
+      setProbeFeedback(null);
+      setDelays({});
+      setBulkResultsCurrent(false);
+      setActiveSaved(preferred);
+      setRefetchUrl(input);
+      setUsage(header?{url:input,value:header}:null);
+      setSource('subscription');
+      const same=input===refetchUrl;
+      const chosen=selectSubscriptionDefault(loaded,cap,same?{
+        profile:selectedProfile,row:selectedNative===null?null:rows[selectedNative],index:selectedNative??selected,
+      }:undefined);
+      setSelected(chosen?.engine==='xray'?chosen.index:null);
+      setSelectedNative(chosen&&chosen.engine!=='xray'?chosen.index:null);
+      if (preferred) await keepSelection(preferred,input,loaded,chosen?.index??null,header);
+      setVisibleRows(35);
+      setProfile('');
+      const sessionBusy=!!activeEngine||dnsLive||!!recentlySubmitted.current;
+      if(!sessionBusy){
+        setMmdConnected(null);
+        setMmdOpenVpnDraft(null);
+        if(chosen)setEngine(selectableUiEngine(chosen.engine));
+      }
+      if(!sessionBusy&&chosen&&chosen.engine!=='xray')go('home');
+      else if(!chosen){setPickingProfile(true);go('library');}
+      else go(afterScan&&isAvaServiceLink(input)&&!loaded.some(row=>row.nativeConfig)?'home':'library');
+      return {ok:true};
+    } catch (reason) {
+      const code = (reason as {code?: string})?.code || '';
+      const error=code==='E_MMD_DOWNLOAD'
+        ?tx('برخی کانفیگ‌های MMD از سرور نرسیدند؛ فهرست قبلی دست‌نخورده ماند.',
+            'Some MMD profiles did not download. Your previous profile list was kept.')
+        : code==='E_SUB_UPSTREAM'
+        ?tx('سرور اشتراک موقتاً نتوانست کانفیگ‌ها را تحویل دهد. دوباره امتحان کن.',
+            'The subscription server could not deliver the profiles. Try again shortly.')
+        : code==='E_SUB_NOT_FOUND'
+        ?tx('لینک ساب در سرور در دسترس نیست؛ اعتبار یا فعال‌بودن اشتراک را بررسی کن.',
+            'The subscription link is unavailable. Check that the subscription is active.')
+        :lookupError(code)||message(errors.E_SUB_NETWORK);
+      setError(error);
+      return {ok:false,error};
+    } finally { lock.current = false; setLoadingSub(false); }
+  };
+  useEffect(() => {
+    if (!visible) return;
+    const event = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (lock.current || checking || probeBulk.running || savedBusy) return true;
+      if (screen !== 'home') {
+        if(screen==='setup')backFromSetup();
+        else if(screen==='add'){setQuickInput('');setQrNotice(null);setError('');go(quickReturn);}
+        else if(screen==='subscriptions'&&draft){setDraft(null);setError('');}
+        else if(screen==='subscriptions'&&storedAccount){setStoredAccount(null);setError('');}
+        else {setDraft(null);setQrNotice(null);go(screen === 'dns' && !dnsLive ? dnsOrigin : 'home');}
+        return true;
+      }
+      return false;
+    });
+    return () => event.remove();
+  }, [visible, checking, activeEngine, dnsLive, dnsOrigin, screen, setupOrigin, savedBusy, probeBulk.running, quickReturn, draft, storedAccount]);
+
+  const loadSaved = async (showPanel=true) => {
+    if (!native.xray || savedBusy) return;
+    if(showPanel)setSavedOpen(true); setSavedBusy(true); setError('');
+    try { setSaved(await native.xray.listSaved()); }
+    catch { setError(message(errors.E_SAVED_ACCESS)); }
+    finally { setSavedBusy(false); }
+  };
+  const openSaved = async (item: StoredSource, edit = false, force = false) => {
+    if (lock.current || savedBusy || probeBulk.running || draft || !native.xray ||
+        screen==='subscriptions' && liveConnection && (!edit || item.id===activeSaved)) return;
+    setSavedBusy(true); setError('');
+    try {
+      const value = await native.xray.savedSource(item.id);
+      if (!value) throw new Error('not found');
+      if (edit) setDraft({...item, label:screen==='subscriptions'?subscriptionName(item.label):item.label, value});
+      else if (item.kind === 'subscription') {
+        if (!force && item.id === activeSaved && value === refetchUrl && rows.length) {
+          setSavedOpen(false);if(screen==='subscriptions'){
+            if(selectedNative!==null){setPickingProfile(true);go('library');}
+            else {setEngine('xray');go('library');}
+          }return;
+        }
+        setSavedOpen(false);
+        await importSubscription(value, item.id);
+      } else {
+        setSource('single'); setProfile(value); setActiveSaved(item.id); setProbeDelay(null); setProbeFeedback(null); setSavedOpen(false); go('home');
+        await keepSelection(item.id,value);
+      }
+    } catch { setError(message(errors.E_SAVED_ACCESS)); }
+    finally { setSavedBusy(false); }
+  };
+  const saveDraft = async () => {
+    if (lock.current || savedBusy || !draft || !native.xray || !draft.label.trim() || !draft.value.trim() ||
+        screen==='subscriptions' && liveConnection && draft.id===activeSaved) return;
+    const edited=screen==='subscriptions'?classifyQuickImport(draft.value):null;
+    if (screen==='subscriptions' && edited?.kind!=='subscription') {
+      setError(tx('لینک HTTPS اشتراک معتبر نیست.','Enter a valid HTTPS subscription link.'));return;
+    }
+    const value=edited?.value??draft.value.trim();
+    setSavedBusy(true); setError(''); Keyboard.dismiss();
+    try {
+      const item = await native.xray.saveSource(draft.id, draft.kind, draft.label.trim(), value);
+      // The same local ID can be reused for a different account URL.
+      setPanelNames(old=>{if(!old[item.id])return old;const next={...old};delete next[item.id];return next;});
+      setSaved(await native.xray.listSaved());
+      if (draft.kind === 'subscription' && item.id === activeSaved && value !== refetchUrl) {
+        setRefetchUrl(value); setRows([]); setSelected(null); setDelays({}); setBulkResultsCurrent(false);
+        await keepSelection(item.id,value,[]);
+      }
+      if (draft.kind === 'profile' && (item.id === activeSaved || (!draft.id && source === 'single'))) {
+        setProfile(draft.value.trim()); setActiveSaved(item.id); setProbeDelay(null);
+        await keepSelection(item.id,draft.value.trim());
+      }
+      setDraft(null);
+    } catch (reason) { setError(lookupError((reason as {code?: string})?.code || '') || message(errors.E_SAVED_ACCESS)); }
+    finally { setSavedBusy(false); }
+  };
+  const deleteSaved = (item: StoredSource) => {
+    if (lock.current || savedBusy || probeBulk.running || draft || !native.xray ||
+        screen==='subscriptions' && liveConnection && item.id===activeSaved) return;
+    Alert.alert(tr("حذف مورد ذخیره‌شده؟"), item.label, [
+      {text:tr("انصراف"),style:'cancel'},
+      {text:tr("حذف"),style:'destructive', onPress: () => { void (async () => {
+        if (lock.current || recentlySubmitted.current && item.id===activeSaved) return;
+        setSavedBusy(true); setError('');
+        try {
+          await native.xray!.deleteSaved(item.id);
+          setSaved(await native.xray!.listSaved());
+          if (item.id === activeSaved) {
+            setActiveSaved(null); setProfile(''); setRefetchUrl(''); setRows([]); setSelected(null); setDelays({}); setBulkResultsCurrent(false);
+          }
+        } catch { setError(message(errors.E_SAVED_ACCESS)); }
+        finally { setSavedBusy(false); }
+      })(); }},
+    ]);
+  };
+  const scanQr = async (fromImage = false) => {
+    if (lock.current || savedBusy || draft || probeBulk.running || !nativeQr) return;
+    if (fromImage && !nativeQr.scanImage) return;
+    lock.current = true;
+    setQrBusy(true);
+    setQrNotice(null);
+    Keyboard.dismiss();
+    let avaScanned='';
+    try {
+      const raw = fromImage ? await nativeQr.scanImage!() : await nativeQr.scan();
+      if (raw === null) return;
+      if(screen==='add'){
+        const candidate=classifyQuickImport(raw);
+        if(candidate){setQuickInput(candidate.value);setError('');}
+        else setQrNotice({text:tx('QR لینک اشتراک یا کانفیگ سازگار نداره.','This QR does not contain a compatible link or profile.'),error:true});
+        return;
+      }
+      const parsed = classifyXrayQr(raw);
+      if (!parsed) {
+        setQrNotice({text:tr("این QR لینک HTTPS ساب یا کانفیگ تکی سازگار نداره."),error:true});
+        return;
+      }
+      if(parsed.kind==='subscription'&&(isAvaIssuedLink(parsed.value)||
+        /^https:\/\/[^/]+(?:\/[^/?#]+)*\/sub\/[^/?#]+(?:\?[^#]*)?$/.test(parsed.value))){avaScanned=parsed.value;}
+      if(!avaScanned){
+      setSource(parsed.kind === 'subscription' ? 'subscription' : 'single');
+      setProfile(parsed.value);
+      setSavedOpen(false);
+      setActiveSaved(null);
+      setProbeDelay(null); setProbeFeedback(null); setError('');
+      // Keep old rows separate: this input has not been downloaded yet.
+      if (parsed.kind === 'subscription') {
+        setRows([]); setSelected(null); setRefetchUrl(''); setDelays({}); setBulkResultsCurrent(false);
+      }
+      setQrNotice({text: parsed.kind === 'subscription'
+        ? tr("لینک ساب وارد شد؛ برای دانلود روی «دریافت کانفیگ‌ها» بزن.")
+        : tr("کانفیگ وارد شد. می‌تونی ذخیره‌اش کنی یا خودت اتصال رو شروع کنی.")});
+      }
+    } catch (reason) {
+      const code = (reason as {code?: string})?.code;
+      setQrNotice({text: code === 'E_QR_CAMERA_PERMISSION' ? tr("برای اسکن به دوربین اجازه بده، یا تصویر QR رو انتخاب کن.")
+        : code === 'E_QR_NO_CAMERA' ? tr("دوربین در دسترس نیست؛ می‌تونی QR رو از تصویر بخونی.")
+        : fromImage ? tr("QR معتبر توی این تصویر پیدا نشد.") : tr("اسکن انجام نشد. دوباره امتحان کن."),error:true});
+    } finally { lock.current = false; setQrBusy(false); }
+    if(avaScanned)await importSubscription(avaScanned,undefined,true);
+  };
+  const showQr = (kind: XrayQrKind, value: string) => {
+    const payload = xrayQrExport(kind,value);
+    if (!payload) {setQrNotice({text:tr("این لینک یا کانفیگ برای خروجی QR معتبر نیست."),error:true}); return;}
+    setQrNotice(null);
+    Keyboard.dismiss();
+    // Display stays local; exporting the image still requires a separate tap in the preview.
+    setQrOutput({kind,value:payload});
+  };
+  const savedQr = async (item: StoredSource) => {
+    if (lock.current || savedBusy || draft || probeBulk.running || !native.xray) return;
+    lock.current = true;
+    setQrBusy(true);
+    try {
+      const value = await native.xray.savedSource(item.id);
+      if (!value) throw new Error();
+      showQr(item.kind,value);
+    } catch { setQrNotice({text:message(errors.E_SAVED_ACCESS),error:true}); }
+    finally {lock.current = false; setQrBusy(false);}
+  };
+  const startBulk = async () => {
+    if (lock.current || !rows.length || probeBulk.running) return;
+    if (dnsLive || activeEngine || recentlySubmitted.current) { setProbeFeedback({entry: -1, text: message(errors.E_XRAY_PROBE_BUSY)}); return; }
+    const opts = options();
+    if (!opts) { setProbeFeedback({entry: -1, text: message(errors.E_XRAY_OPTIONS)}); return; }
+    lock.current = true;
+    setError(''); setProbeFeedback(null); setDelays({}); setBulkResultsCurrent(true); Keyboard.dismiss();
+    try {
+      await probeBulk.start(rows.flatMap((row,index) => row.profile === null ? [] : [{index,profile:row.profile}]), opts);
+    } finally { lock.current = false; }
+  };
+  const bulkResult = (i: number) => bulkResultsCurrent ? probeBulk.results[i] : undefined;
+  const delayFor = (i: number) => {
+    if (delays[i] !== undefined) return delays[i] ?? undefined;
+    const result = bulkResult(i);
+    return result?.status === 'success' ? result.latencyMs : undefined;
+  };
+  const testProfile = async (entry?: number) => {
+    if (lock.current || !native.xray) return;
+    const liveProfileProbe = entry !== undefined && activeEngine === 'xray' && states.xray === 'connected' && connectedEntry === entry;
+    if (dnsLive || (activeEngine || recentlySubmitted.current) && !liveProfileProbe) { setProbeFeedback({entry, text: message(errors.E_XRAY_PROBE_BUSY)}); return; }
+    const input = entry === undefined ? profile.trim() : rows[entry]?.profile;
+    const opts = options();
+    if (!input) { setProbeFeedback({entry, text: message(errors.E_XRAY_PROFILE)}); return; }
+    if (!opts) { setProbeFeedback({entry, text: message(errors.E_XRAY_OPTIONS)}); return; }
+    lock.current = true;
+    setTestingEntry(entry ?? null); setTesting(true); setError(''); setProbeFeedback(null); setProbeDelay(null); Keyboard.dismiss();
+    try {
+      const ms = await (liveProfileProbe ? native.xray.probeConnected(opts) : native.xray.probe(input, opts));
+      if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) throw new Error('test failed');
+      if (entry === undefined) setProbeDelay(ms);
+      else setDelays(current => ({...current, [entry]: ms}));
+    } catch (reason) {
+      const code = (reason as {code?: string})?.code || '';
+      if (entry !== undefined) setDelays(current => ({...current, [entry]: null}));
+      setProbeFeedback({entry, text: lookupError(code) || message(errors.E_XRAY_PROBE)});
+    } finally { lock.current = false; setTesting(false); setTestingEntry(null); }
+  };
+  const noteExitSession=(engine:RuntimeEngine,opts?:string|null,flag:string|null=null)=>{
+    let safe=engine!=='xray';
+    if(engine==='xray'&&opts)try{
+      // Custom direct rules can bypass even a VPN-bound request in the engine.
+      const raw=JSON.parse(opts)?.route_direct;
+      safe=typeof raw==='string'&&!raw.trim();
+    }catch{}
+    setExitSession({engine,id:++exitSequence.current,safe,flag});
+  };
+  const connect = async (wireGuardConfig?: string, extensionArgs?: string[], entry?: number, openVpnStored=false, wireGuardId?:string) => {
+    const rowTap = entry !== undefined && engine === 'xray' && source === 'subscription';
+    const switchXray = rowTap && activeEngine === 'xray' && states.xray === 'connected';
+    if (lock.current || dnsLive || savedBusy || probeBulk.running || (activeEngine || recentlySubmitted.current) && !switchXray || !cap[engine]) return;
+    if (switchXray && connectedEntry === entry) return;
+    if (engine === 'wireguard' && (!wireGuardConfig?.trim() || wireGuardConfig.length > 262144)) { setError(tr("کانفیگ WireGuard معتبر نیست.")); return; }
+    const xrayInput = source === 'subscription' ? (rowTap ? rows[entry!]?.profile : selectedProfile) : profile.trim();
+    const opts = engine === 'xray' ? options() : null;
+    if (engine === 'xray' && !opts) { setError(message(errors.E_XRAY_OPTIONS)); return; }
+    if (engine === 'xray' && !xrayInput) { setError(source === 'single' ? message(errors.E_XRAY_PROFILE) : tr("یک کانفیگ قابل اتصال از فهرست انتخاب کنید.")); return; }
+    if (engine === 'ikev2' && (!server.trim() || !username.trim() || !secret || !/^[a-zA-Z0-9.:-]+$/.test(server.trim()))) { setError(tr("نام میزبان، نام کاربری و گذرواژه را وارد کنید.")); return; }
+    if (engine === 'anyconnect' && (!ocServer.trim() || !ocUsername.trim() || (!ocSecret && !canUseSavedOc))) { setError(message(errors.E_OC_INPUT)); return; }
+    if (isExtraEngine(engine) && !extensionArgs?.length && !(engine==='openvpn' && openVpnStored && savedOvpn?.canConnect)) { setError(tr("اطلاعات لازم برای اتصال رو وارد کن.")); return; }
+    lock.current = true;
+    setPending(true); setError(''); Keyboard.dismiss();
+    let ocSavedForQuick=false;
+    try {
+      if (engine === 'wireguard') await native.wireguard!.connect(wireGuardConfig!);
+      else if (engine === 'xray') {
+        if (switchXray) {
+          if (!await native.xray!.disconnect()) {
+            setError(tx('قطع اتصال قبلی تأیید نشد.','Could not stop the previous connection.'));
+            return;
+          }
+          recentlySubmitted.current = null;
+          setConnectedEntry(null);
+        }
+        try {
+          await native.xray!.connect(xrayInput!, opts!);
+        } catch (reason) {
+          if (switchXray) setStates(await fetchStatuses());
+          throw reason;
+        }
+        if (source === 'subscription') {
+          const index = rowTap ? entry! : selected;
+          setConnectedEntry(index);
+          if (rowTap) {
+            setSelected(index);
+            if (activeSaved && refetchUrl) void keepSelection(activeSaved,refetchUrl,rows,index);
+          }
+        } else setConnectedEntry(null);
+      }
+      else if (engine === 'anyconnect') {
+        const oc = native.anyconnect!;
+        setOcNotice('');
+        if (!ocSecret) { await oc.connectRemembered(ocServer.trim(), ocUsername.trim()); ocSavedForQuick=true; }
+        else {
+          await oc.connect(ocServer.trim(), ocUsername.trim(), ocSecret);
+          try {
+            if (!await oc.saveRemembered(ocServer.trim(), ocUsername.trim(), ocSecret)) throw new Error();
+            const saved = await oc.remembered();
+            if (!saved) throw new Error();
+            setOcRemembered(saved);
+            setOcServer(saved.server);
+            setOcUsername(saved.username);
+            ocSavedForQuick=true;
+          } catch {
+            // Connection is already up: don't misreport a Keystore error as a tunnel failure.
+            setOcNotice(tr("وصل شد، ولی این بار اطلاعات ورود ذخیره نشد."));
+          }
+        }
+      }
+      else if (engine === 'openvpn' && openVpnStored) {
+        const openvpn=extraNative.openvpn;
+        if(!openvpn?.connectStoredProfile) throw {code:'E_OVPN_SAVED_PROFILE'};
+        await openvpn.connectStoredProfile();
+      }
+      else if (engine === 'openvpn' && extensionArgs?.[3] === 'use-openvpn-saved') {
+        const openvpn = extraNative.openvpn;
+        if (!openvpn?.connectSaved) throw {code:'E_OVPN_CREDENTIALS'};
+        await openvpn.connectSaved(extensionArgs[0], extensionArgs[1]);
+      }
+      else if (isExtraEngine(engine)) await extraNative[engine]!.connect(...extensionArgs!);
+      else await native.ikev2!.connect(server.trim(), identity.trim() || username.trim(), username.trim(), secret);
+      try {
+        let token='';
+        if (engine==='xray' && xrayInput) token=await quickFingerprint(xrayInput);
+        else if(engine==='wireguard' && wireGuardId && wireGuardConfig) token=wireGuardId+':'+await quickFingerprint(wireGuardConfig);
+        else if (engine==='anyconnect' && ocSavedForQuick) token=await quickFingerprint(ocServer.trim()+'\u0000'+ocUsername.trim());
+        else if(engine==='openvpn') {
+          const metadata=await extraNative.openvpn?.savedProfileSummary?.();
+          if (metadata?.canConnect && metadata.fingerprint) {
+            if (openVpnStored) token=metadata.fingerprint;
+            else if (extensionArgs?.[0]) {
+              const config=extensionArgs[0].replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+              if(await quickFingerprint(config+'\u0000'+extensionArgs[1])===metadata.fingerprint) token=metadata.fingerprint;
+            }
+          }
+        }
+        quickVpn?.recordQuickVpn?.(engine,token,opts);
+      } catch {}
+      const configFlag=engine==='xray'?flagCountry(
+        source==='subscription'&&((entry??selected)!==null)?rows[(entry??selected)!]?.name:saved.find(item=>item.id===activeSaved)?.label,
+        profileFragment(xrayInput),
+      ):null;
+      noteExitSession(engine,opts,configFlag);
+      recentlySubmitted.current = {target:engine,at:Date.now()};
+      setMmdConnected(null);
+      setStates(await fetchStatuses());
+      if (!rowTap) go('home');
+    } catch (reason) {
+      viewport.current?.scrollTo({y:0,animated:true});
+      const code = (reason as {code?: string})?.code || '';
+      if (!/CANCEL(?:L)?ED$/.test(code)) setError(lookupError(code) || tr("شروع VPN ناموفق بود. تنظیمات، گواهی و دسترسی سرور را بررسی کنید."));
+    } finally {
+      if (!activeSaved || source !== 'single') setProfile(''); setSecret(''); setOcSecret('');
+      lock.current = false; setPending(false);
+    }
+  };
+
+  const mmdEngine=subscriptionNativeEngine;
+  const mmdRowsFor = (id:Engine) => rows.filter(row=>mmdEngine(row)===(id==='ssh'?'mmdssh':id));
+  const connectMmd = async (row:SubscriptionRow) => {
+    const target=mmdEngine(row);
+    if(!target||!row.nativeConfig||!cap[target]||lock.current||inFlight||liveConnection)return;
+    const args=parseSubscriptionNativeArgs(row);
+    if(!args)return;
+    if(target==='openvpn'&&!args[2]&&/^\s*auth-user-pass(?:\s|$)/im.test(args[0])){
+      setMmdOpenVpnDraft({config:args[0],username:args[1],tryId:++draftSequence.current});
+      setSetupOrigin(screen==='library'?'library':setupOrigin);setEngine('openvpn');go('setup');return;
+    }
+    lock.current=true;
+    setPending(true);setError('');Keyboard.dismiss();
+    try{
+      if(target==='mmdssh'){
+        const bridge=native.mmdssh!;
+        const port=Number(args[1]);
+        if(!Number.isInteger(port)||port<1||port>65535)return;
+        const fingerprint=await bridge.discoverFingerprint(args[0],port);
+        if(!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint))throw Error();
+        const proceed=await new Promise<boolean>(resolve=>Alert.alert(
+          tx('بررسی هویت سرور SSH','Verify SSH server identity'),
+          args[0]+':'+port+'\n'+fingerprint+'\n\n'+tx(
+            'قبل از ارسال گذرواژه، این اثرانگشت را با مقداری که مدیر سرویس از یک مسیر مطمئن داده مقایسه کن.',
+            'Before sending your password, compare this fingerprint with the one from your provider over a trusted channel.'),
+          [{text:tr('انصراف'),style:'cancel',onPress:()=>resolve(false)},
+           {text:tx('مطابقت داشت؛ اتصال','Fingerprint matches; connect'),onPress:()=>resolve(true)}],
+          {cancelable:true,onDismiss:()=>resolve(false)}));
+        if(!proceed)return;
+        const live=await fetchStatuses();
+        if(runtimeEngineIds.some(id=>['connected','connecting','reconnecting'].includes(live[id])))return;
+        if(!await bridge.connect(args[0],port,args[2],args[3],fingerprint))throw Error();
+      }
+      else if(target==='wireguard')await native.wireguard!.connect(args[0]);
+      else if(target==='anyconnect')await native.anyconnect!.connect(args[0],args[1],args[2]);
+      else if(target==='ikev2')await native.ikev2!.connect(args[0],args[1],args[2],args[3]);
+      else if(isExtraEngine(target))await extraNative[target]!.connect(...args);
+      noteExitSession(target,null,flagCountry(row.name));
+      recentlySubmitted.current={target,at:Date.now()};
+      setMmdConnected({target,name:row.name,row});
+      setStates(await fetchStatuses());
+      go('home');
+    }catch(reason){
+      const code=(reason as {code?:string})?.code||'';
+      if(target==='openvpn'&&['E_OVPN_AUTH','E_OVPN_CREDENTIALS'].includes(code)){
+        // Keep the exact TCP/UDP profile chosen by the user. Do not retry
+        // rejected credentials or silently use credentials from another profile.
+        setMmdOpenVpnDraft({config:args[0],username:args[1],tryId:++draftSequence.current});
+        setSetupOrigin(screen==='library'?'library':setupOrigin);setEngine('openvpn');go('setup');
+      }else viewport.current?.scrollTo({y:0,animated:true});
+      if(!/CANCEL(?:L)?ED$/.test(code))setError(lookupError(code)||tr("شروع VPN ناموفق بود. تنظیمات، گواهی و دسترسی سرور را بررسی کنید."));
+    }finally{lock.current=false;setPending(false);}
+  };
+  const disconnect = async () => {
+    const target=activeEngine || recentlySubmitted.current?.target || engine;
+    if (lock.current || !native[target]) return;
+    lock.current = true;
+    setPending(true); setError('');
+    try {
+      if (!await native[target]!.disconnect()) throw new Error('Not disconnected');
+      recentlySubmitted.current = null;
+      setMmdConnected(null);
+      setConnectedEntry(null);
+      setExitSession(null);
+      setStates(await fetchStatuses());
+    } catch { setError(tr("قطع VPN تأیید نشد. وضعیت VPN را در تنظیمات اندروید بررسی کنید.")); }
+    finally { lock.current = false; setPending(false); }
+  };
+
+  const forgetAnyConnect = () => {
+    if (!native.anyconnect || lock.current || activeEngine === 'anyconnect') return;
+    Alert.alert(tr("پاک کردن اطلاعات ورود؟"), tr("نام کاربری و رمز ذخیره‌شدهٔ AnyConnect از همین دستگاه پاک می‌شن."), [
+      {text:tr("انصراف"),style:'cancel'},
+      {text:tr("پاک کردن"),style:'destructive',onPress: async () => {
+        if (lock.current) return;
+        lock.current = true;
+        setPending(true);
+        try {
+          if (!await native.anyconnect!.forgetRemembered()) throw new Error();
+          setOcRemembered(null); setOcServer(''); setOcUsername(''); setOcSecret('');
+          setOcNotice(tr("اطلاعات ذخیره‌شده پاک شد."));
+        } catch { setOcNotice(message(errors.E_OC_SAVED_ACCESS)); }
+        finally { lock.current = false; setPending(false); }
+      }},
+    ]);
+  };
+
+  const inFlight = checking || pending || loadingSub || testing || probeBulk.running || savedBusy || qrBusy;
+  const liveConnection = dnsLive || !!activeEngine || !!recentlySubmitted.current;
+  const quickKind=classifyQuickImport(quickInput);
+  const subscriptions=saved.filter(item=>item.kind==='subscription');
+  const [panelNames,setPanelNames]=useState<Record<string,string>>({});
+  const [subscriptionNameRefresh,setSubscriptionNameRefresh]=useState(0);
+  useEffect(()=>{
+    if(screen!=='subscriptions'||!visible||!native.xray)return;
+    const bridge=native.xray;
+    const managed=saved.filter(s=>s.kind==='subscription').slice(0,visibleSubscriptions)
+      .filter(s=>s.provider==='ava'||s.provider==='ava_mmd');
+    if(!managed.length)return;
+    let live=true;
+    let index=0;
+    async function readNames(){
+      while(live&&index<managed.length){
+        const {id}=managed[index++];
+        try{
+          const source=await bridge.savedSource(id);
+          if(!source||!live)continue;
+          const name=await queryAvaSubscriptionUsername(source);
+          if(live&&name)setPanelNames(old=>old[id]===name?old:{...old,[id]:name});
+        }catch{/* An unreachable or older Core leaves the locally saved label intact. */}
+      }
+    }
+    void readNames();
+    void readNames();
+    return()=>{live=false;};
+  },[screen,visible,saved,visibleSubscriptions,subscriptionNameRefresh]);
+
+  const providerLabel=(provider?:SubscriptionProvider)=>provider==='ava_mmd'?tx('آوامش (MMD)','AvaMesh (MMD)'):
+    provider==='ava'?tx('آوامش','AvaMesh'):tx('اشتراک معمولی','Regular subscription');
+  // Keep the stored name intact; modernize only the known automatic labels from earlier builds.
+  const subscriptionName=(label:string)=>{
+    const legacy=/^(?:ساب|اشتراک|اشتراک معمولی|سرویس آوامش|Ava · MMD|AvaMesh service|Regular subscription|Subscription|Sub) ([0-9۰-۹٠-٩]+)$/i.exec(label);
+    return legacy?tx('اشتراک','Subscription')+' '+Number(legacy[1].replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)%16))).toLocaleString(locale):label;
+  };
+  const nextSubscriptionLabel=()=>{
+    const names=new Set(subscriptions.map(item=>subscriptionName(item.label)));
+    let n=1;
+    const label=()=>tx('اشتراک','Subscription')+' '+n.toLocaleString(locale);
+    while(names.has(label())) n++;
+    return label();
+  };
+  const openAdd=(from:'home'|'subscriptions'='home')=>{
+    setDraft(null);setQuickInput('');setQrNotice(null);setError('');setQuickReturn(from);go('add');
+  };
+  const openSubscriptions=()=>{
+    setDraft(null);setStoredAccount(null);setQuickInput('');setQrNotice(null);setError('');setVisibleSubscriptions(40);go('subscriptions');void loadSaved(false);
+  };
+  const showStoredAccount=async(item:StoredSource)=>{
+    if(!native.xray||inFlight||lock.current)return;
+    lock.current=true;
+    setSavedBusy(true);setError('');
+    try{
+      const url=await native.xray.savedSource(item.id);
+      if(!url||!isAvaIssuedLink(url))throw new Error();
+      if(visibleRef.current){
+        setStoredAccount({id:item.id,url,label:panelNames[item.id]||subscriptionName(item.label)});
+        requestAnimationFrame(()=>viewport.current?.scrollTo({y:0,animated:false}));
+      }
+    }catch{setError(message(errors.E_SAVED_ACCESS));}
+    finally{lock.current=false;setSavedBusy(false);}
+  };
+  const submitQuick=async(saveOnly=false)=>{
+    if(!quickKind||!native.xray||inFlight||lock.current)return;
+    const candidate=quickKind;
+    if(candidate.kind==='subscription'&&!liveConnection&&!saveOnly){
+      const result=await importSubscription(candidate.value);
+      if(result.ok){setQuickInput('');setQrNotice(null);}
+      return;
+    }
+    lock.current=true;
+    setSavedBusy(true);setError('');Keyboard.dismiss();
+    try{
+      const label=candidate.kind==='profile'?tx('کانفیگ تکی','Single profile'):
+        nextSubscriptionLabel();
+      const item=await native.xray.saveSource(null,candidate.kind,label,candidate.value);
+      setSaved(await native.xray.listSaved());
+      setQuickInput('');setQrNotice(null);
+      if(candidate.kind==='profile'&&!liveConnection&&!saveOnly){
+        setEngine('xray');setSource('single');setProfile(candidate.value);setActiveSaved(item.id);
+        setRefetchUrl('');setRows([]);setSelected(null);await keepSelection(item.id,candidate.value);go('home');
+      }else if(candidate.kind==='profile'){
+        setQrNotice({text:tx('کانفیگ ذخیره شد؛ اتصال فعلی تغییر نکرد.','Profile saved. Your active connection was not changed.')});
+      }else{
+        setVisibleSubscriptions(40);go('subscriptions');
+      }
+    }catch(reason){setError(lookupError((reason as {code?:string})?.code||'')||message(errors.E_SAVED_ACCESS));}
+    finally{lock.current=false;setSavedBusy(false);}
+  };
+  const stagedNative=source==='subscription'&&selectedNative!==null&&rows[selectedNative]?
+    selectSubscriptionDefault([rows[selectedNative]],cap):null;
+  const nativeChoice=stagedNative&&stagedNative.engine!=='xray'&&engine===selectableUiEngine(stagedNative.engine)?stagedNative:null;
+  const currentEngine = activeEngine || recentlySubmitted.current?.target || mmdConnected?.target || nativeChoice?.engine || engine;
+  const currentPhase = states[currentEngine];
+  const savedSubscription = source === 'subscription' && !!activeSaved && !!refetchUrl;
+  const ready = !!nativeChoice || !!cap[engine] && (engine === 'xray' ? !!(source === 'subscription' ? selectedProfile : profile.trim())
+    : engine === 'anyconnect' ? canUseSavedOc : engine === 'openvpn' && !!savedOvpn?.canConnect);
+  const activeLabel = dnsLive ? 'Just DNS' : currentEngine==='mmdssh'?'SSH Proxy':engines.find(([id]) => id === currentEngine)?.[1];
+  const isConnected = dns.phase === 'connected' || !!activeEngine && currentPhase === 'connected';
+  const mapVisible=mapBackground&&visible&&screen==='home';
+  const mapConnected=mapVisible&&isConnected&&!dnsLive&&!!activeEngine;
+  const eligibleExitSession=exitLocation&&mapConnected&&exitSession&&
+    exitSession.engine===activeEngine&&exitSession.safe?exitSession.id:null;
+  const verifiedCountry=useExitCountry(eligibleExitSession);
+  const xrayFlag=()=>{
+    if(source==='subscription'){
+      const i=connectedEntry??selected;
+      return i===null?null:flagCountry(rows[i]?.name,profileFragment(rows[i]?.profile));
+    }
+    return flagCountry(saved.find(item=>item.id===activeSaved)?.label,profileFragment(profile));
+  };
+  const declaredCountry=mapConnected?mappableCountry(exitSession?.engine===activeEngine?exitSession?.flag??null:
+    activeEngine==='xray'?xrayFlag():mmdConnected?.target===activeEngine?flagCountry(mmdConnected?.name):null):null;
+  const country=mappableCountry(verifiedCountry)||(!verifiedCountry?declaredCountry:null);
+  const flagBased=!!declaredCountry&&!verifiedCountry;
+
+  const history = useHomeRates(visible && screen === 'home' && isConnected && !pending,
+    activeEngine === 'mmdssh' ? readMmdSshRates : activeEngine === 'xray' ? readXrayRates :
+    activeEngine === 'anyconnect' ? readAnyConnectRates : activeEngine === 'openvpn' ? readOpenVpnRates :
+    activeEngine === 'sstp' ? readSstpRates : activeEngine === 'amneziawg' ? readAmneziaRates : undefined);
+  const configName = nativeChoice?.row.name ?? (engine === 'xray' && source === 'subscription' ? (selected !== null ? rows[selected]?.name : savedSubscription ? saved.find(item=>item.id===activeSaved)?.label || tr("ساب ذخیره‌شده") : null)
+    : engine === 'xray' && profile.trim() ? saved.find(item=>item.id===activeSaved)?.label || tr("کانفیگ تکی Xray")
+    : engine === 'anyconnect' && canUseSavedOc ? tr("اتصال ذخیره‌شدهٔ AnyConnect")
+    : engine === 'openvpn' && savedOvpn ? componentText(language,"پروفایل ذخیره‌شدهٔ OpenVPN") : null);
+  const changeEngine = (id: Engine, destination: 'home' | 'setup' = 'setup', origin: SetupOrigin = 'add') => {
+    if (inFlight || liveConnection || (!cap[id] && !(id==='ssh'&&cap.mmdssh))) return;
+    if (id !== engine) {
+      // Keep staged Xray data when visiting another protocol; no credentials are added to storage.
+      setEngine(id); setServer(''); setUsername(''); setIdentity(''); setSecret(''); setOcSecret('');
+    }
+    setError('');
+    setMmdConnected(null);
+    setSelectedNative(null);
+    setMmdOpenVpnDraft(null);
+    if (destination === 'setup') setSetupOrigin(origin);
+    go(destination);
+  };
+  const openLibrary = () => {
+    if (inFlight || liveConnection && (activeEngine !== 'xray' || states.xray !== 'connected' || !rows.length)) return;
+    if (engine === 'wireguard' || !cap.xray) { if (cap.wireguard) changeEngine('wireguard','setup','home'); else go('add'); return; }
+    setPickingProfile(false);setEngine('xray'); go('library'); void loadSaved();
+  };
+  const openProfilePicker=()=>{
+    if(inFlight||liveConnection||(!cap.xray&&!rows.length))return;
+    setError('');setSavedOpen(!rows.length&&!savedSubscription);setPickingProfile(true);go('library');
+    if(!rows.length&&!savedSubscription)void loadSaved(false);
+  };
+  const chooseSubscriptionProfile=(i:number)=>{
+    if(!pickingProfile||inFlight||liveConnection||!rows[i])return;
+    const candidate=selectSubscriptionDefault([rows[i]],cap);
+    if(!candidate)return;
+    const xray=candidate.engine==='xray';
+    setSelected(xray?i:null);setSelectedNative(xray?null:i);
+    setEngine(selectableUiEngine(candidate.engine));
+    setProbeFeedback(null);setError('');go('home');
+    void keepSelection(activeSaved,refetchUrl,rows,i);
+  };
+
+  const retryMmd=!!mmdConnected&&currentPhase==='failed'&&!liveConnection;
+  const powerLabel = liveConnection ? tr("قطع VPN")
+    : retryMmd ? tx("تلاش دوباره","Try again")
+    : ready ? tr("اتصال") : savedSubscription&&rows.length ? tx('کانفیگ سازگار پیدا نشد','No compatible profile')
+    : savedSubscription ? (loadingSub ? tr("در حال دریافت…") : tr("دریافت کانفیگ‌های ساب"))
+    : cap[engine] ? `${tr("تنظیم ")}${activeLabel}` : tr("انتخاب نوع اتصال");
+  const powerAction = () => {
+    if (dnsLive) {
+      if(dns.phase==='connected') void toggleDns('').catch(()=>setError(dnsText(language,'failed')));
+      return;
+    }
+    if (liveConnection) void disconnect();
+    else if (retryMmd&&mmdConnected) void connectMmd(mmdConnected.row);
+    else if (nativeChoice) void connectMmd(nativeChoice.row);
+    else if (ready) void connect(undefined,undefined,undefined,engine==='openvpn');
+    else if (savedSubscription&&rows.length)openProfilePicker();
+    else if (savedSubscription) void importSubscription(refetchUrl,activeSaved!);
+    else if (cap[engine]) changeEngine(engine,'setup','home');
+    else go('protocols');
+  };
+  useEffect(()=>{
+    if (!visible||checking||pending) return;
+    if (dns.phase==='connected') quickVpn?.publishQuickVpn?.('dns');
+    else if (activeEngine && states[activeEngine]==='connected') quickVpn?.publishQuickVpn?.(activeEngine);
+    else quickVpn?.publishQuickVpn?.(null);
+  },[visible,checking,pending,dns.phase,activeEngine,states]);
+  const [ikeDiagnostic,setIkeDiagnostic]=useState<string|null>(null);
+  useEffect(()=>{
+    let current=true;
+    setIkeDiagnostic(null);
+    if(visible&&currentEngine==='ikev2'&&currentPhase==='failed'){
+      void native.ikev2?.diagnostic?.().then(code=>{if(current)setIkeDiagnostic(code);}).catch(()=>{});
+    }
+    return ()=>{current=false;};
+  },[visible,currentEngine,currentPhase]);
+  const ikeExplanation=ikeDiagnostic==='authentication'
+    ?tx('سرور هویت یا اطلاعات ورود IKEv2 را تأیید نکرد.','IKEv2 could not verify the server identity or sign-in credentials.')
+    :ikeDiagnostic==='proposal'
+    ?tx('تنظیمات رمزنگاری سرور با IKEv2 اندروید سازگار نبود.','The server and Android could not agree on IKEv2 encryption.')
+    :ikeDiagnostic==='network'
+    ?tx('اندروید نتوانست به سرور IKEv2 دسترسی پیدا کند.','Android could not reach the IKEv2 server.')
+    :tx('اندروید اتصال IKEv2 را برقرار نکرد. آدرس سرور، گواهی و تنظیمات ورود را بررسی کن.',
+        'Android could not establish IKEv2. Check the server address, certificate, and sign-in configuration.');
+  const libraryEntries=screen==='library'&&source==='subscription'
+    ? subscriptionRowsForDisplay(rows,cap,pickingProfile) : [];
+  const libraryCounts=screen==='library'&&source==='subscription'
+    ? libraryEntries.reduce((stats,{row})=>({total:stats.total+Number(row.kind!=='INFO'),available:stats.available+Number(row.profile!==null)}),{total:0,available:0})
+    : {total:0,available:0};
+  const librarySelection=selected!==null&&rows[selected]?.profile!==null?rows[selected]?.name:null;
+  const sortedLibraryRows=pickingProfile||screen==='library'
+    ? [...libraryEntries].sort((a,b)=>sort==='name'?a.row.name.localeCompare(b.row.name):
+      sort==='delay'?(delayFor(a.i)??Infinity)-(delayFor(b.i)??Infinity)||a.i-b.i:a.i-b.i).slice(0,visibleRows)
+    : [];
+  const profileTiles:ProfileDesignItem[]=pickingProfile&&screen==='library'?sortedLibraryRows.map(({row,i})=>{
+    const native=mmdEngine(row);
+    const tech=row.kind==='OpenConnect'?'AnyConnect':row.kind==='SSH'?'SSH VPN':row.kind;
+    const nativeLabel=row.name.startsWith(row.kind+' · ')?row.name.slice(row.kind.length+3):row.name;
+    return {
+      index:i,
+      id:native==='mmdssh'?'ssh':native??(row.profile?'xray':'profile'),
+      title:native?tech:row.name,
+      extra:native?nativeLabel:undefined,
+      subtitle:native?tx('کانفیگ از ساب','Subscription profile'):tech,
+      selected: selected===i||selectedNative===i,
+      disabled: inFlight||liveConnection,
+      available: true,
+      accessibilityName:tx('انتخاب کانفیگ','Choose profile')+'، '+row.name,
+      testID:'ava-pick-profile-'+i,
+    };
+  }):[];
+
+  const displayState = dns.phase==='connected' ? dnsText(language,'on') : dnsLive ? tr("در حال اتصال…") : checking ? tr("در حال بررسی…") : pending && !liveConnection ? tr("در حال اتصال…") : message(phaseLabel[currentPhase]);
+  const dashboardHome=screen==='home';
+  const dashboardConnecting=!isConnected&&(pending||currentPhase==='connecting'||currentPhase==='reconnecting'||dns.phase==='connecting');
+  const dashboardFailed=currentPhase==='failed'&&!isConnected&&!dashboardConnecting;
+  const dashboardStatus=checking?displayState:isConnected?tx('متصل','CONNECTED'):dashboardConnecting?tx('در حال اتصال…','CONNECTING…'):
+    dashboardFailed?displayState:tx('قطع است','DISCONNECTED');
+  const dashboardCountry=mapConnected&&country?serverCountryName(language,country):'';
+  const dashboardMeta=isConnected?[
+    dnsLive?'Just DNS':dashboardCountry,
+    !dnsLive&&typeof activeLatency==='number'?activeLatency.toLocaleString(locale)+' ms':
+      !dnsLive&&activeLatency==='loading'?tx('در حال تست تأخیر…','Testing latency…'):'',
+  ].filter(Boolean).join(' · ')||(!dnsLive&&exitLocation?tx('موقعیت خروجی نامشخص است','Exit location unavailable'):''):
+    dashboardConnecting?tx('در حال برقراری تونل امن…','Establishing secure tunnel…'):
+    dashboardFailed?tx('برای تلاش دوباره، گوی را لمس کن','Tap the orb to try again'):
+    tx('برای اتصال، گوی را لمس کن','Tap the orb to connect');
+  const dashboardServer=dnsLive?dns.resolver||'Just DNS':
+    (currentEngine===mmdConnected?.target?mmdConnected?.name:null)||configName||
+    (liveConnection?activeLabel||'':tx('کانفیگ انتخاب نشده','No profile selected'));
+  const dashboardChoose=!inFlight&&(!liveConnection||activeEngine==='xray'&&states.xray==='connected'&&rows.length>0)?
+    (liveConnection?openLibrary:source==='subscription'&&rows.length?openProfilePicker:engine==='xray'&&cap.xray?(configName?openProfilePicker:openAdd):
+      engine==='wireguard'?openLibrary:()=>go('protocols')):undefined;
+  const notices=<>
+    {!!error && <View style={styles.errorCard}><Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text></View>}
+    {engine === 'anyconnect' && !!ocNotice && <Text style={styles.note} accessibilityLiveRegion="polite">{ocNotice}</Text>}
+  </>;
+  const vpnToolbar=<View style={[styles.topRow,styles.toolbar]}>
+      <View style={styles.brandLockup}><Image source={require('./assets/avatun-logo.png')} accessible={false} style={[styles.brandMark,compactToolbar && {width:28,height:28}]} /><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.82} style={styles.brand}>avaclient</Text></View>
+      <View style={styles.toolbarActions}>
+        {!!native.xray && <>
+          <Pressable testID="ava-quick-add" accessibilityRole="button" accessibilityLabel={tx('افزودن لینک یا اشتراک','Add link or subscription')}
+            disabled={inFlight} onPress={()=>openAdd(screen==='subscriptions'?'subscriptions':'home')} style={({pressed})=>[styles.toolbarIcon,styles.subscriptionAction,pressed&&!inFlight&&styles.pressed,inFlight&&styles.disabled]}>
+            <Svg accessible={false} width={22} height={22} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={palette.accent} strokeWidth={2.2} strokeLinecap="round"/></Svg>
+          </Pressable>
+          <Pressable testID="ava-manage-subscriptions" accessibilityRole="button" accessibilityLabel={tx('مدیریت اشتراک‌ها','Manage subscriptions')}
+            disabled={inFlight} onPress={openSubscriptions} style={({pressed})=>[styles.toolbarIcon,pressed&&!inFlight&&styles.pressed,inFlight&&styles.disabled]}>
+            <Svg accessible={false} width={20} height={20} viewBox="0 0 24 24"><Path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" fill="none" stroke={palette.ink} strokeWidth={2} strokeLinecap="round"/></Svg>
+          </Pressable>
+        </>}
+        <Pressable accessibilityRole="button" accessibilityLabel={tr("رفتن به حالت مدیر سرور")} accessibilityState={{disabled:inFlight}} disabled={inFlight} onPress={openManager} style={({pressed})=>[styles.compact,styles.managerButton,compactToolbar && {minWidth:48},pressed&&!inFlight&&styles.pressed,inFlight && styles.disabled]}>{compactToolbar ? <Svg width={19} height={19} viewBox="0 0 24 24" accessible={false}><Path d="M4 4h16v6H4zM4 14h16v6H4zM7 7h1m-1 10h1" fill="none" stroke={palette.ink} strokeWidth={2} strokeLinecap="round"/></Svg> : <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.85} style={[styles.compactText,styles.managerLabel]}>{tr("مدیر")}</Text>}</Pressable>{settingsButton}</View>
+    </View>;
+  return <VpnStyles.Provider value={styles}><SafeAreaView style={[styles.safe,dashboardHome&&styles.dashboardSafe]}>
+    {mapVisible?<HomeMap palette={palette} country={mapConnected?country:null} approximate={flagBased} referenceMode={dashboardHome}/>:!dashboardHome&&<ScreenHalo palette={palette} />}
+    <StatusBar style={layoutTheme === 'atlas' ? 'dark' : 'light'} />
+    {vpnToolbar}
+    {visible && dashboardHome && <AvaAppUpdateBanner updater={updates} palette={palette} language={language}
+      onView={()=>{setSettingsFromUpdate(true);setSettingsOpen(true);}} />}
+    <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <ScrollView ref={viewport} onLayout={dashboardHome?e=>setDashboardViewport(e.nativeEvent.layout.height):undefined} contentContainerStyle={[styles.page, screen === 'home' && styles.homePage,dashboardHome&&styles.dashboardScroll]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={!dashboardHome}>
+      {screen !== 'home' && <View style={styles.screenHeading}>
+        <View style={styles.fill}>
+          <Text accessibilityRole="header" style={styles.title}>{screen === 'dns' ? 'Just DNS' : screen === 'protocols' ? tr("نوع اتصال") : screen === 'add' ? tx('افزودن لینک یا کانفیگ','Add link or profile') : screen === 'subscriptions' ? tx('اشتراک‌ها','Subscriptions') : screen === 'library' ? (pickingProfile?tx('انتخاب کانفیگ','Choose profile'):tx('کانفیگ‌ها و اشتراک‌ها','Profiles and subscriptions')) : (activeLabel || tr("تنظیم اتصال"))}</Text>
+          {screen === 'protocols' && <Text style={styles.note}>{tr("پروتکل رو انتخاب کن؛ تا «اتصال» رو نزنی VPN شروع نمی‌شه.")}</Text>}
+        </View>
+        <HeaderControl label={tr("بازگشت")} icon="back" rtl={rtl} palette={palette} disabled={inFlight}
+          accessibilityLabel={(screen === 'setup' && (setupOrigin === 'add' || setupOrigin === 'protocols') || screen === 'dns' && !dnsLive) ? (screen==='dns'&&dnsOrigin==='add'?tx('بازگشت به افزودن لینک یا کانفیگ','Back to adding a link or profile'):tr("بازگشت به پروتکل‌ها")) : screen === 'setup' && setupOrigin === 'library' ? tr("بازگشت به کانفیگ‌ها") : tr("بازگشت به اتصال")}
+          onPress={() => {
+            if(screen==='setup')backFromSetup();
+            else if(screen==='add'){setQuickInput('');setQrNotice(null);setError('');go(quickReturn);}
+            else if(screen==='subscriptions'&&draft){setDraft(null);setError('');}
+            else if(screen==='subscriptions'&&storedAccount){setStoredAccount(null);setError('');}
+            else {setDraft(null);setQrNotice(null);setError('');go(screen === 'dns' && !dnsLive ? dnsOrigin : 'home');}
+          }}/>
+      </View>}
+      {screen==='add'&&!!native.xray&&<View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.cardTitle}>{tx('ورود سریع لینک','Quick link import')}</Text>
+        <Text style={styles.note}>{tx('لینک ساب یا کانفیگ تکی رو اینجا بچسبون. نوع لینک خودکار تشخیص داده می‌شه.','Paste a subscription or a single-profile link. Its type is detected automatically.')}</Text>
+        <Input label={tx('لینک یا متن کانفیگ','Link or profile text')} placeholder="https://… / vless://…" value={quickInput} change={value=>{setQuickInput(value);setError('');setQrNotice(null);}}
+          max={32768} editable={!inFlight} ltr submit={quickKind&&!inFlight?()=>void submitQuick():undefined}
+          clearLabel={quickInput&&!inFlight?tx('پاک کردن','Clear'):undefined}
+          onClear={()=>{setQuickInput('');setError('');setQrNotice(null);}}/>
+        {!!quickInput.trim()&&<View accessibilityLiveRegion="polite" style={[styles.detectBadge,quickKind?styles.detectValid:styles.detectInvalid]}>
+          <Svg accessible={false} width={15} height={15} viewBox="0 0 24 24">
+            <Path d={quickKind?'M5 13l4 4L19 7':'M12 8v5m0 3.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z'}
+              fill="none" stroke={quickKind?palette.accent:palette.danger} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+          </Svg>
+          <Text style={[styles.detectText,quickKind?styles.detectValidText:styles.error]}>
+            {quickKind?.kind==='subscription'?providerLabel(quickKind.provider):quickKind?.kind==='profile'?tx('کانفیگ تکی','Single profile'):tx('لینک یا کانفیگ معتبر نیست.','This link or profile is not valid.')}
+          </Text>
+        </View>}
+        {liveConnection&&<Text style={styles.note}>{tx('اتصال فعلی بدون تغییر می‌مونه. مورد جدید فقط ذخیره می‌شه.','Your current connection stays unchanged. New items are saved without switching.')}</Text>}
+        <Action label={quickKind?.kind==='subscription'&&!liveConnection?tx('افزودن و دریافت کانفیگ‌ها','Add and download profiles'):tr("ذخیره")}
+          disabled={!quickKind||inFlight} onPress={()=>void submitQuick()}/>
+        {quickKind?.kind==='subscription'&&!liveConnection&&<Action secondary label={tx('ذخیره بدون دریافت','Save without downloading')}
+          disabled={inFlight} onPress={()=>void submitQuick(true)}/>}
+        {nativeQr&&<View style={[styles.libraryActions,stackLibraryControls&&styles.libraryStack]}>
+          <LibraryAction icon="add" label={tr("اسکن QR")} disabled={inFlight} onPress={()=>void scanQr()}/>
+          {!!nativeQr.scanImage&&<LibraryAction icon="saved" label={tr("QR از تصویر")} disabled={inFlight} onPress={()=>void scanQr(true)}/>}
+        </View>}
+        {!!qrNotice&&<Text accessibilityLiveRegion="polite" style={qrNotice.error?styles.error:styles.note}>{qrNotice.text}</Text>}
+      </View>}
+      {screen==='add'&&!checking&&<Text accessibilityRole="header" style={styles.sectionHeading}>{tx('پروتکل‌های دیگر','Other protocols')}</Text>}
+      {screen==='subscriptions'&&storedAccount&&<>
+        <View style={[styles.libraryActions,stackLibraryControls&&styles.libraryStack]}>
+          <LibraryAction icon="saved" label={tx('بازگشت به اشتراک‌ها','Back to subscriptions')} onPress={()=>setStoredAccount(null)}/>
+        </View>
+        <Text accessibilityRole="header" style={styles.cardTitle}>{storedAccount.label}</Text>
+        <AvaAccountStrip key={storedAccount.id} url={storedAccount.url} language={language} palette={palette}/>
+      </>}
+      {screen==='subscriptions'&&!storedAccount&&<View style={styles.card}>
+        <View style={[styles.libraryActions,stackLibraryControls&&styles.libraryStack]}>
+          <LibraryAction icon="add" primary label={tx('افزودن اشتراک','Add subscription')} disabled={inFlight||!!draft} onPress={()=>openAdd('subscriptions')}/>
+          <LibraryAction icon="refresh" label={tx('تازه‌سازی فهرست','Reload list')} disabled={inFlight||!!draft} onPress={()=>{setSubscriptionNameRefresh(n=>n+1);void loadSaved(false);}}/>
+        </View>
+        {savedBusy&&<View style={styles.loadingState} accessibilityLiveRegion="polite"><ActivityIndicator color={palette.accent}/></View>}
+        {!savedBusy&&!subscriptions.length&&!draft&&<View style={styles.emptyState}>
+          <Svg accessible={false} width={28} height={28} viewBox="0 0 24 24">
+            <Path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke={palette.muted} strokeWidth={1.8} strokeLinecap="round"/>
+          </Svg>
+          <Text style={styles.emptyTitle}>{tx('هنوز اشتراکی ذخیره نشده.','No saved subscriptions yet.')}</Text>
+          <Text style={styles.emptyNote}>{tx('برای شروع یک لینک اشتراک یا QR اضافه کن.','Add a subscription link or scan a QR code to get started.')}</Text>
+        </View>}
+        {draft?.kind==='subscription'?<>
+          <Input label={tx('نام اشتراک','Subscription name')} value={draft.label} change={label=>setDraft({...draft,label})} max={100} editable={!inFlight}/>
+          <Input label={tx('لینک اشتراک','Subscription link')} value={draft.value} change={value=>setDraft({...draft,value})} max={8192} editable={!inFlight} ltr/>
+          <Action label={tr("ذخیره")} disabled={inFlight||!draft.label.trim()||classifyQuickImport(draft.value)?.kind!=='subscription'} onPress={()=>void saveDraft()}/>
+          <Action secondary label={tr("انصراف")} disabled={inFlight} onPress={()=>{setDraft(null);setError('');}}/>
+        </>: subscriptions.slice(0,visibleSubscriptions).map(item=>{
+          const active=source==='subscription'&&item.id===activeSaved;
+          const name=panelNames[item.id]||subscriptionName(item.label);
+          const isAva=item.provider==='ava'||item.provider==='ava_mmd';
+          const primaryActions=[
+            {key:'open',label:active?tx('نمایش کانفیگ‌ها','View profiles'):tr("انتخاب"),disabled:inFlight||liveConnection,run:()=>void openSaved(item),primary:true},
+            ...(isAva?[{key:'account',label:tx('وضعیت و تمدید','Status and renewal'),disabled:inFlight,run:()=>void showStoredAccount(item),accent:true}]:[]),
+            ...(active?[{key:'refresh',label:tx('به‌روزرسانی','Refresh'),disabled:inFlight||liveConnection,run:()=>void openSaved(item,false,true)}]:[]),
+          ];
+          const utilityActions=[
+            {key:'edit',label:tr("ویرایش"),disabled:inFlight||liveConnection&&active,run:()=>void openSaved(item,true)},
+            ...(nativeQr?[{key:'qr',label:tx('کد QR','QR code'),disabled:inFlight,run:()=>void savedQr(item)}]:[]),
+            {key:'delete',label:tr("حذف"),disabled:inFlight||liveConnection&&active,run:()=>deleteSaved(item),danger:true},
+          ];
+          return <View key={item.id} style={[styles.subRow,active&&styles.selectedSubRow]}>
+            <View style={styles.subscriptionInfo}>
+              <View style={styles.subscriptionHeaderRow}>
+                <Text numberOfLines={2} style={[styles.subscriptionName,styles.subscriptionCopy]}>{name}</Text>
+                {active&&<View style={styles.selectedPill}>
+                  <Text style={styles.selectedPillText}>{tx('انتخاب‌شده','Selected')}</Text>
+                </View>}
+              </View>
+              <Text style={[styles.small,styles.subscriptionCopy]}>{providerLabel(item.provider)}</Text>
+            </View>
+            <View style={[styles.subscriptionButtons,stackLibraryControls&&styles.libraryStack]}>
+              {primaryActions.map(action=><Pressable key={action.key} accessibilityRole="button"
+                testID={action.key==='account'?'ava-subscription-account-'+item.provider:undefined}
+                accessibilityLabel={action.label+(rtl?'، ':', ')+name} accessibilityState={{disabled:action.disabled}}
+                onPress={action.run} disabled={action.disabled}
+                style={({pressed})=>[styles.compact,styles.subscriptionButton,stackLibraryControls&&styles.subscriptionButtonStacked,
+                  action.primary&&styles.subscriptionPrimary,action.accent&&styles.subscriptionAction,
+                  pressed&&!action.disabled&&styles.pressed,action.disabled&&styles.disabled]}>
+                <ControlLabel style={[styles.compactText,styles.subscriptionButtonLabel,action.primary&&styles.subscriptionPrimaryText]}>{action.label}</ControlLabel>
+              </Pressable>)}
+            </View>
+            <View style={[styles.subscriptionUtilities,stackLibraryControls&&styles.libraryStack]}>
+              {utilityActions.map(action=><Pressable key={action.key} accessibilityRole="button"
+                accessibilityLabel={action.label+(rtl?'، ':', ')+name} accessibilityState={{disabled:action.disabled}}
+                onPress={action.run} disabled={action.disabled}
+                style={({pressed})=>[styles.compact,styles.subscriptionUtility,stackLibraryControls&&styles.subscriptionButtonStacked,
+                  action.danger&&styles.dangerAction,pressed&&!action.disabled&&styles.pressed,action.disabled&&styles.disabled]}>
+                <ControlLabel style={[styles.compactText,styles.subscriptionButtonLabel,action.danger&&styles.dangerActionText]}>{action.label}</ControlLabel>
+              </Pressable>)}
+            </View>
+          </View>;
+        })}
+        {!draft&&subscriptions.length>visibleSubscriptions&&<Action secondary label={tx('نمایش اشتراک‌های بیشتر','Show more subscriptions')}
+          disabled={inFlight} onPress={()=>setVisibleSubscriptions(n=>n+40)}/>}
+        {!!qrNotice&&<Text accessibilityLiveRegion="polite" style={qrNotice.error?styles.error:styles.note}>{qrNotice.text}</Text>}
+      </View>}
+      {!dashboardHome&&notices}
+      {screen === 'dns' && <JustDns language={language} palette={palette} status={dns} host={dnsDraft} setHost={setDnsDraft} blocked={!!activeEngine || !!recentlySubmitted.current} busy={pending||checking} toggle={toggleDns}/>}
+      {dashboardHome&&<>
+        <View onLayout={e=>setDashboardPreludeHeight(e.nativeEvent.layout.height)}>
+          {!!refetchUrl&&source==='subscription'&&<View testID="ava-dashboard-top-account">
+            <AvaAccountStrip key={activeSaved||'subscription'} url={refetchUrl} language={language} palette={palette}
+              ordinary={!isAvaIssuedLink(refetchUrl)?{header:usage?.url===refetchUrl?usage.value:null}:undefined}/>
+          </View>}
+          {notices}
+        </View>
+        <AvaNeonDashboard palette={palette} rtl={rtl} status={dashboardStatus} meta={dashboardMeta} metaCountry={dashboardCountry?country:null}
+          viewportHeight={dashboardViewport} topInset={dashboardPreludeHeight}
+          serverLabel={tx('سرور','Server')} serverName={dashboardServer} protocolLabel={activeLabel}
+          connected={isConnected} connecting={dashboardConnecting} failed={dashboardFailed}
+          latencyPending={activeLatency==='loading'} located={!!dashboardCountry&&!flagBased} blocked={liveConnection?pending:inFlight}
+          powerLabel={powerLabel} pickLabel={tx('انتخاب کانفیگ','Choose profile')} onPower={powerAction}
+          onChoose={dashboardChoose}
+          onProbe={isConnected&&!dnsLive&&currentEngine==='xray'&&activeLatency!=='loading'?()=>void refreshActiveLatency():undefined}
+          probeLabel={tx('تست دوبارهٔ تأخیر','Test latency again')}
+          downLabel={tx('دانلود','Download')} upLabel={tx('آپلود','Upload')}
+          history={history} locale={locale}/>
+        <View style={[styles.dashboardTools,screenWidth<=375&&styles.dashboardToolsNarrow]}>
+          <Action secondary label={tr("نوع اتصال")+(activeLabel?' · '+activeLabel:'')}
+            disabled={inFlight||liveConnection&&!dnsLive} onPress={()=>{setError('');go(dnsLive?'dns':'protocols');}}/>
+          {(engine==='xray'||engine==='wireguard')&&!liveConnection&&<Action secondary
+            label={engine==='wireguard'?tr("پروفایل‌های WireGuard"):tr("کانفیگ‌های ذخیره‌شدهٔ Xray")}
+            disabled={inFlight} onPress={openLibrary}/>}
+          {engine==='openvpn'&&savedOvpn&&!liveConnection&&<Action secondary
+            label={componentText(language,"ویرایش پروفایل OpenVPN")} disabled={inFlight}
+            onPress={()=>changeEngine('openvpn','setup','home')}/>}
+          {currentEngine==='ikev2'&&currentPhase==='failed'&&!liveConnection&&
+            <Text style={styles.note} accessibilityLiveRegion="polite">{ikeExplanation}</Text>}
+        </View>
+      </>}
+      {checking && <ActivityIndicator color={palette.accent} />}
+      {!checking && (screen === 'add' || screen === 'protocols') && <VpnProtocolDesign rtl={rtl} palette={palette}
+        selectedLabel={tr("انتخاب فعلی")} unavailableLabel={tr("در این دستگاه در دسترس نیست")}
+        selection={screen === 'protocols'}
+        items={[...engines.map(([id,title]) => ({id,title,subtitle:mmdRowsFor(id).length?tx('کانفیگ از ساب: ','Subscription profiles: ')+mmdRowsFor(id).length.toLocaleString(locale):message(protocolHint[id]),selected:screen === 'protocols' && engine === id,disabled:inFlight||liveConnection,available:cap[id]||(id==='ssh'&&cap.mmdssh)})),
+          ...(Platform.OS==='android' ? [{id:'just-dns' as const,title:'Just DNS',subtitle:dnsText(language,'card'),available:dns.supported,disabled:inFlight||liveConnection}] : [])]}
+        onSelect={id=>{
+          if(id==='just-dns') {setError('');setDnsOrigin(screen==='add'?'add':'protocols');go('dns');}
+          else if(mmdRowsFor(id).length)changeEngine(id,'setup',screen==='protocols'?'protocols':'add');
+          else if(id==='openvpn') changeEngine(id,savedOvpn?.canConnect?'home':'setup',screen==='protocols'?'protocols':'add');
+          else changeEngine(id,screen === 'protocols' ? 'home' : 'setup');
+        }}/>}
+      {!checking && screen === 'library' && (engine === 'xray'||pickingProfile) && <>
+        {(!pickingProfile||!rows.length)&&<View style={styles.homeLinks}>
+          <View style={[styles.libraryActions,stackLibraryControls&&styles.libraryStack]}>
+            <LibraryAction icon="add" primary label={tr("افزودن کانفیگ")} disabled={inFlight || !!draft} onPress={() => changeEngine('xray','setup','library')} />
+            <LibraryAction icon="saved" selected={savedOpen} label={savedOpen ? tr("بستن ذخیره‌شده‌ها") : tr("ذخیره‌شده‌ها")} disabled={inFlight || !!draft} onPress={() => savedOpen ? setSavedOpen(false) : void loadSaved()} />
+          </View>
+          {activeEngine === 'xray' && <Action secondary label={tx('قطع VPN','Disconnect VPN')} disabled={inFlight} onPress={() => void disconnect()} />}
+          {savedSubscription && !rows.length && <Action label={tr("دریافت کانفیگ‌های ساب ذخیره‌شده")} disabled={inFlight} onPress={() => void importSubscription(refetchUrl,activeSaved!)} />}
+        </View>}
+            {savedOpen && (!pickingProfile||!rows.length) && <View style={styles.card}>
+              <Text accessibilityRole="header" style={styles.cardTitle}>{tr("پروفایل‌ها و ساب‌ها")}</Text>
+              <Text style={styles.note}>{tr("فقط روی همین دستگاه و به‌شکل رمزگذاری‌شده.")}</Text>
+              {savedBusy && <ActivityIndicator color={palette.accent} />}
+              {!savedBusy && !saved.length && !draft && <Text style={styles.note}>{tr("هنوز چیزی ذخیره نشده.")}</Text>}
+              {draft ? <>
+                <Input label={tr("نام مورد ذخیره‌شده")} value={draft.label} change={label => setDraft({...draft,label})} max={100} />
+                <Input label={draft.kind === 'subscription' ? tr("لینک ساب ذخیره‌شده") : tr("محتوای کانفیگ ذخیره‌شده")} value={draft.value} change={value => setDraft({...draft,value})} max={draft.kind === 'subscription' ? 8192 : 32768} />
+                <Action label={tr("ذخیره")} disabled={savedBusy || !draft.label.trim() || !draft.value.trim()} onPress={() => void saveDraft()} />
+                <Action secondary label={tr("انصراف")} disabled={savedBusy} onPress={() => setDraft(null)} />
+              </> : saved.map(item => <View key={item.id} style={styles.subRow}>
+                <Pressable accessibilityRole="button" disabled={savedBusy} onPress={() => void openSaved(item)} style={styles.savedName}>
+                  <Text style={styles.engineLabel} numberOfLines={2}>{item.label}</Text>
+                  <Text style={styles.small}>{item.kind === 'subscription' ? tr("ساب") : tr("کانفیگ")}</Text>
+                </Pressable>
+                <View style={[styles.engines, styles.savedActions]}>
+                  {item.kind === 'subscription' && <Pressable accessibilityRole="button"
+                    accessibilityLabel={tr("انتخاب ساب ") + item.label}
+                    accessibilityState={{selected: source === 'subscription' && activeSaved === item.id, disabled: savedBusy || pending || qrBusy || loadingSub || probeBulk.running}}
+                    disabled={savedBusy || pending || qrBusy || loadingSub || probeBulk.running}
+                    onPress={() => void openSaved(item)}
+                    style={[styles.engine,styles.compact,styles.savedCompact,source === 'subscription' && activeSaved === item.id && styles.selected]}>
+                    <ControlLabel style={styles.compactText}>{source === 'subscription' && activeSaved === item.id ? tr("انتخاب شد") : tr("انتخاب")}</ControlLabel>
+                  </Pressable>}
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr("ویرایش ") + item.label} disabled={savedBusy} onPress={() => void openSaved(item, true)} style={[styles.engine,styles.compact,styles.savedCompact]}><Text style={styles.compactText}>{tr("ویرایش")}</Text></Pressable>
+                  {nativeQr && <Pressable accessibilityRole="button" accessibilityLabel={'QR ' + item.label} disabled={qrBusy || savedBusy || probeBulk.running || pending || testing} onPress={() => void savedQr(item)} style={[styles.engine,styles.compact,styles.savedCompact]}><Text style={styles.compactText}>QR</Text></Pressable>}
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr("حذف ") + item.label} disabled={savedBusy} onPress={() => deleteSaved(item)} style={[styles.engine,styles.compact,styles.savedCompact]}><Text style={styles.compactText}>{tr("حذف")}</Text></Pressable>
+                </View>
+              </View>)}
+            </View>}
+              {source==='subscription'&&rows.length>0&&pickingProfile&&<>
+                <Text style={styles.libraryHint}>{profileTiles.length ? tx('یک کانفیگ انتخاب کن؛ اتصال از صفحهٔ اصلی شروع می‌شود.','Choose a profile, then connect from the home screen.') : tx('این ساب کانفیگ قابل‌اتصال روی این دستگاه ندارد.','This subscription has no profiles that can connect on this device.')}</Text>
+                <SubscriptionProfileGrid items={profileTiles} palette={palette} rtl={rtl} onPick={chooseSubscriptionProfile}
+                  selectedLabel={tx('انتخاب فعلی','Current selection')}
+                  unavailableLabel={tx('در این دستگاه در دسترس نیست','Unavailable on this device')}/>
+                {libraryEntries.length>visibleRows&&<Action secondary label={tr('نمایش کانفیگ‌های بیشتر')} onPress={()=>setVisibleRows(visibleRows+35)}/>}
+              </>}
+              {source === 'subscription' && rows.length > 0 && !pickingProfile && <>
+                <View style={[styles.card,styles.librarySummary]}>
+                  <View style={styles.libraryHeading}>
+                    <Text accessibilityRole="header" style={[styles.cardTitle,styles.libraryHeadingTitle]}>{tr('کانفیگ‌های این ساب')}</Text>
+                    <View style={styles.libraryCounter}>
+                      <Text style={styles.libraryCounterLabel}>{libraryCounts.total.toLocaleString(locale)} {tr('کانفیگ')}</Text>
+                    </View>
+                  </View>
+                  {libraryCounts.available!==libraryCounts.total && <Text style={styles.libraryHint}>{libraryCounts.available.toLocaleString(locale)}{tr(' قابل انتخاب')}</Text>}
+                  {librarySelection && <Text numberOfLines={2} style={styles.libraryHint}>{tr('انتخاب فعلی: ')}{librarySelection}</Text>}
+                  <View style={[styles.libraryActions,stackLibraryControls&&styles.libraryStack]}>
+                    <LibraryAction icon="refresh" label={tr("به‌روزرسانی ساب")} disabled={loadingSub || pending || testing || probeBulk.running || !refetchUrl} onPress={() => void importSubscription(refetchUrl)} />
+                    <LibraryAction icon={probeBulk.running?'stop':'latency'} primary label={probeBulk.cancelling ? tr("در حال توقف…") : probeBulk.running ? tr("توقف تست لیست") : tr('تست همه')} disabled={probeBulk.cancelling || pending || loadingSub || testing || !libraryCounts.available} onPress={() => probeBulk.running ? probeBulk.cancel() : void startBulk()} />
+                  </View>
+                  {probeFeedback?.entry === -1 && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
+                  {bulkResultsCurrent && <Text style={styles.libraryHint} accessibilityLiveRegion="polite">{probeBulk.progress.completed.toLocaleString(locale)}{tr(" از ")}{probeBulk.progress.total.toLocaleString(locale)}{tr(" بررسی شد")}{!probeBulk.running && probeBulk.progress.completed > 0 ? ' · ' + Object.values(probeBulk.results).filter(result => result.status === 'success').length.toLocaleString(locale) + tr(" پاسخ داد") : ''}</Text>}
+                  <View accessibilityRole="radiogroup" style={[styles.librarySort,stackLibraryControls&&styles.libraryStack]}>
+                    {([['original','ترتیب ساب'],['name','نام'],['delay','ترتیب تأخیر']] as const).map(([kind,label]) =>
+                      <Pressable key={kind} accessibilityRole="radio" accessibilityState={{checked: sort === kind}}
+                        onPress={() => setSort(kind)} style={[styles.librarySortOption,sort===kind&&styles.librarySortActive]}>
+                        <ControlLabel style={[styles.libraryControlLabel,sort===kind&&styles.libraryCounterLabel]}>{tr(label)}</ControlLabel>
+                      </Pressable>)}
+                  </View>
+                  <Text style={styles.libraryHint}>{tr('لمس: اتصال. برای تست یا اشتراک‌گذاری، سوایپ کن یا نگه دار.')}</Text>
+                </View>
+                {sortedLibraryRows.map(({row,i})=>{
+                  const selectable = row.profile !== null;
+                  const imported=mmdEngine(row);
+                  const canUseImported=!!imported&&cap[imported]&&!!parseSubscriptionNativeArgs(row);
+                  const isSelected = selected === i||selectedNative===i;
+                  const revealed = swipeRow?.index === i && selectable ? swipeRow.side : null;
+                  const entryIsConnected = states.xray === 'connected' && connectedEntry === i;
+                  const entryDelay = delayFor(i);
+                  const rowStatus = row.kind === 'INFO' ? tx('اطلاعات اشتراک؛ قابل اتصال یا تست نیست','Subscription info; not a connection profile') :
+                    !selectable ? row.kind==='SSH'&&!row.nativeConfig ? tx('اطلاعات لازم برای پراکسی SSH کامل نیست.','The SSH proxy profile is missing required settings.') :
+                    imported ? (canUseImported ? '' : tx('موتور اتصال روی این دستگاه در دسترس نیست.','The connection engine is unavailable on this device.')) :
+                    tx('در این نسخه پشتیبانی نمی‌شود یا تنظیمات کافی ندارد.','Not supported or missing required settings.') :
+                    testingEntry === i ? tx('در حال تست…','Testing…') :
+                    entryIsConnected ? tx('متصل','Connected') :
+                    entryDelay !== undefined ? entryDelay.toLocaleString(locale)+' ms' :
+                    delays[i] === null || bulkResult(i)?.status === 'failure' ? tx('بی‌پاسخ','No response') :
+                    bulkResult(i)?.status === 'cancelled' ? tx('تست نشد','Not tested') : '';
+                  const details = <View style={[styles.libraryDetails,stackLibraryControls&&styles.libraryStack]}>
+                    <View style={styles.libraryCopy}>
+                      <Text style={styles.libraryName} numberOfLines={2}>{row.name}</Text>
+                      <Text style={styles.libraryHint} accessibilityLiveRegion="polite">{row.kind==='INFO' ? rowStatus : row.kind+(!selectable&&rowStatus?' · '+rowStatus:'')}</Text>
+                    </View>
+                    {selectable&&(isSelected||rowStatus) && <View style={[styles.libraryPills,stackLibraryControls&&styles.libraryPillsWide]}>
+                      {!!rowStatus && <Text style={[styles.libraryPill,
+                        entryIsConnected?styles.libraryConnected:
+                        entryDelay!==undefined?(entryDelay<250?styles.libraryGood:entryDelay>600?styles.libraryBad:styles.libraryNeutral):
+                        (delays[i]===null||bulkResult(i)?.status==='failure')?styles.libraryBad:null]}>{rowStatus}</Text>}
+                      {isSelected && !entryIsConnected && <Text style={[styles.libraryPill,styles.librarySelectedPill]}>{tr('انتخاب شد')}</Text>}
+                    </View>}
+                  </View>;
+                  const shareRow = () => {
+                    const raw=row.profile;
+                    if(!raw) return;
+                    const value=xrayQrExport('profile',raw);
+                    setSwipeRow(null);
+                    if (!value) return;
+                    Alert.alert(tr('اشتراک‌گذاری'),row.name,[
+                      {text:tr('انصراف'),style:'cancel'},
+                      {text:tr(raw.startsWith('ava-outbound:') ? 'اشتراک کانفیگ' : 'اشتراک لینک'),
+                        onPress:() => {void Share.share({message:value}).catch(()=>setProbeFeedback({entry:i,
+                          text:tx('اشتراک‌گذاری انجام نشد.','Could not share this profile.')}));}},
+                      ...(nativeQr ? [{text:tr('نمایش QR'),onPress:()=>showQr('profile',raw)}] : []),
+                    ]);
+                  };
+                  return <View key={i} style={styles.rowGroup}>
+                    {selectable ?
+                      <XraySubscriptionGesture rowStyle={[styles.subRow,styles.libraryRow,isSelected&&styles.selected]}
+                        selected={isSelected} revealed={revealed} disabled={inFlight}
+                        surface={isSelected ? palette.accentSoft : palette.page} radius={palette.controlRadius}
+                        label={tx('اتصال به ','Connect to ')+row.name+(rowStatus ? ', '+rowStatus : '')}
+                        hint={tx('لمس: اتصال؛ سوایپ راست: تأخیر؛ سوایپ چپ: اشتراک‌گذاری','Tap to connect; swipe right for latency or left to share')}
+                        probeLabel={tx('تست تأخیر','Latency test')} shareLabel={tx('اشتراک‌گذاری','Share')}
+                        onConnect={() => {setSwipeRow(null);setProbeFeedback(null);void connect(undefined,undefined,i);}}
+                        onProbe={() => {setSwipeRow(null);void testProfile(i);}}
+                        onReveal={side => setSwipeRow(side ? {index:i,side} : null)}
+                        onMore={()=>{
+                          setSwipeRow(null);
+                          Alert.alert(row.name,undefined,[
+                            {text:tx('تست تأخیر','Latency test'),onPress:()=>void testProfile(i)},
+                            {text:tr('اشتراک‌گذاری'),onPress:shareRow},
+                            {text:tr('انصراف'),style:'cancel'},
+                          ]);
+                        }}
+                        onShare={shareRow}>
+                        {details}
+                      </XraySubscriptionGesture> :
+                      <View style={[styles.subRow,styles.libraryRow,styles.profileDetails,row.kind==='INFO'&&styles.libraryInfo]}>
+                        {details}
+                        {canUseImported&&<Action secondary label={tx('اتصال','Connect')} disabled={inFlight||liveConnection} onPress={()=>void connectMmd(row)} />}
+                      </View>}
+                    {probeFeedback?.entry === i && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
+                  </View>;
+                })}
+                {libraryEntries.length > visibleRows && <Action secondary label={tr("نمایش کانفیگ‌های بیشتر")} onPress={() => setVisibleRows(visibleRows + 35)} />}
+                <Action secondary danger label={tr("پاک کردن فهرست")} disabled={loadingSub || pending || testing} onPress={() => {setRows([]); setSelectedNative(null); setSwipeRow(null); setActiveSaved(null); setRefetchUrl(''); setDelays({}); setBulkResultsCurrent(false); setSelected(null); setVisibleRows(35); setProfile(''); setError(''); setProbeFeedback(null); void keepSelection(null,null);}} />
+              </>}
+
+      </>}
+      {!checking && screen === 'setup' && <>
+        <Text style={styles.note}>{message(protocolHint[engine])}</Text>
+        {engine!=='xray'&&refetchUrl&&mmdRowsFor(engine).length>0&&
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.cardTitle}>{tx('کانفیگ‌های این پروتکل از ساب','Subscription profiles for this protocol')}</Text>
+            {mmdRowsFor(engine).map((row,i)=>{
+              const target=mmdEngine(row)!;
+              return <View key={row.kind+':'+i} style={styles.rowGroup}>
+                <Text style={styles.libraryName}>{row.name}</Text>
+                {row.nativeConfig&&cap[target]?
+                  <Action secondary label={tx('اتصال','Connect')} disabled={inFlight||liveConnection} onPress={()=>void connectMmd(row)} />:
+                  <Text style={styles.note}>{tx('این پروفایل در این دستگاه قابل اتصال نیست.','This profile is not connectable on this device.')}</Text>}
+              </View>;
+            })}
+          </View>}
+        {engine === 'wireguard' && <WireGuardClientPanel language={language} palette={palette} available={cap.wireguard}
+          busy={pending || loadingSub || testing || savedBusy || qrBusy || probeBulk.running}
+          phase={recentlySubmitted.current && states.wireguard === 'unknown' ? 'connecting' : states.wireguard} onConnect={(config,id)=>connect(config,undefined,undefined,false,id)} onDisconnect={disconnect} />}
+        {isExtraEngine(engine) && cap[engine] && !activeEngine && !recentlySubmitted.current &&
+          <ExtraVpnPanel language={language} key={engine==='openvpn'&&mmdOpenVpnDraft?'openvpn-mmd-'+mmdOpenVpnDraft.tryId:engine} id={engine} initialOpenVpn={engine==='openvpn'?mmdOpenVpnDraft:null} palette={palette} busy={pending} onSavedChanged={()=>void refreshSavedOvpn()} onConnect={args=>connect(undefined,args)} />}
+        {cap[engine] && engine !== 'wireguard' && !isExtraEngine(engine) && !liveConnection && <>
+          {engine === 'xray' ? <>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>{tr("روش وارد کردن")}</Text>
+            {nativeQr && <View style={styles.engines}>
+              <Pressable accessibilityRole="button" disabled={qrBusy || pending || loadingSub || testing || probeBulk.running || savedBusy || !!draft} onPress={() => void scanQr()} style={styles.engine}><ControlLabel style={styles.engineLabel}>{qrBusy ? tr("در حال آماده‌سازی…") : tr("اسکن QR")}</ControlLabel></Pressable>
+              {nativeQr.scanImage && <Pressable accessibilityRole="button" disabled={qrBusy || pending || loadingSub || testing || probeBulk.running || savedBusy || !!draft} onPress={() => void scanQr(true)} style={styles.engine}><ControlLabel style={styles.engineLabel}>{tr("QR از تصویر")}</ControlLabel></Pressable>}
+            </View>}
+            {!!qrNotice && <Text accessibilityLiveRegion="polite" style={qrNotice.error ? styles.error : styles.note}>{qrNotice.text}</Text>}
+            <View style={styles.engines}>
+              <Pressable accessibilityRole="tab" accessibilityState={{selected: source === 'subscription'}} disabled={loadingSub || pending || testing} onPress={() => { if (source === 'subscription') return; setSource('subscription'); setActiveSaved(null); setProfile(''); setError(''); setProbeFeedback(null); }} style={[styles.engine, source === 'subscription' && styles.selected]}><ControlLabel style={styles.engineLabel}>{tr("لینک ساب")}</ControlLabel></Pressable>
+              <Pressable accessibilityRole="tab" accessibilityState={{selected: source === 'single'}} disabled={loadingSub || pending || testing} onPress={() => { if (source === 'single') return; setSource('single'); setActiveSaved(null); setProfile(''); setError(''); setProbeFeedback(null); }} style={[styles.engine, source === 'single' && styles.selected]}><ControlLabel style={styles.engineLabel}>{tr("کانفیگ تکی")}</ControlLabel></Pressable>
+            </View>
+            {source === 'single' ? <>
+              <Text style={styles.note}>{tr("لینک‌های VLESS، VMess، Trojan، Shadowsocks، SOCKS و Hysteria2. TLS نامعتبر پذیرفته نمی‌شود.")}</Text>
+              <Input label={tr("لینک کانفیگ Xray")} value={profile} change={text => {setProfile(text); setProbeDelay(null); setProbeFeedback(null);}} secret max={32768} />
+              <Action label={pending ? tr("در حال شروع…") : tr("اتصال")} disabled={pending || testing || qrBusy || savedBusy || !profile.trim()} onPress={() => void connect()} />
+              {nativeQr && <Action secondary disabled={pending || qrBusy || testing || !profile.trim()} label={tr("خروجی QR کانفیگ")} onPress={() => showQr('profile',profile)} />}
+              <Action secondary disabled={pending || testing || savedBusy || !profile.trim()} label={tr("ذخیرهٔ کانفیگ")} onPress={() => {go('library'); setSavedOpen(true); setDraft({id:null,kind:'profile',label:tr("کانفیگ Xray"),value:profile.trim()}); void loadSaved();}} />
+              <Action secondary disabled={testing || pending || !profile.trim()} label={testing ? tr("در حال تست…") : tr("تست تأخیر")} onPress={() => void testProfile()} />
+              {probeFeedback && probeFeedback.entry === undefined && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
+              {probeDelay !== null && <Text style={styles.note}>{tr("تأخیر: ")}{probeDelay.toLocaleString(locale)}{tr(" میلی‌ثانیه")}</Text>}
+            </> : <>
+              <Text style={styles.note}>{tr("پس از دریافت، ساب روی همین دستگاه رمزگذاری می‌شود و در ذخیره‌شده‌ها می‌ماند.")}</Text>
+              <Input label={tr("آدرس HTTPS ساب")} value={profile} change={setProfile} secret max={8192} submit={() => void importSubscription()} />
+              <Action disabled={loadingSub || pending || !profile.trim()} label={loadingSub ? tr("در حال دریافت کانفیگ‌ها…") : tr("دریافت کانفیگ‌ها")} onPress={() => void importSubscription()} />
+              {nativeQr && <Action secondary disabled={pending || qrBusy || loadingSub || testing || !(profile.trim() || refetchUrl)} label={tr("خروجی QR ساب")} onPress={() => showQr('subscription',profile.trim() || refetchUrl)} />}
+            </>}
+
+            </View>
+          </> : null}
+          {engine === 'anyconnect' ? <>
+            <Text style={styles.note}>{tr("بعد از اتصال موفق، اطلاعات ورود AnyConnect فقط روی همین گوشی رمزگذاری و ذخیره می‌شن.")}</Text>
+            <Input label={tr("آدرس HTTPS سرور AnyConnect")} value={ocServer} change={v => {setOcServer(v); setOcSecret(''); setError('');}} editable={!pending} />
+            <Input label={tr("نام کاربری")} value={ocUsername} change={v => {setOcUsername(v); setOcSecret(''); setError('');}} max={256} editable={!pending} />
+            <Input label={canUseSavedOc ? tr("گذرواژهٔ جدید (اختیاری)") : tr("گذرواژه")} value={ocSecret} change={v => {setOcSecret(v); setError('');}} secret editable={!pending} />
+            {canUseSavedOc && !ocSecret && <Text style={styles.note}>{tr("گذرواژهٔ ذخیره‌شده برای همین سرور استفاده می‌شه.")}</Text>}
+            {!!ocRemembered && <>
+              <Action secondary label={tr("ویرایش اتصال AnyConnect")} onPress={() => { Keyboard.dismiss(); setOcEditOpen(true); }} disabled={pending} />
+              <Action secondary label={tr("پاک کردن اطلاعات ذخیره‌شدهٔ AnyConnect")} onPress={forgetAnyConnect} disabled={pending} />
+            </>}
+          </> : engine === 'ikev2' ? <>
+            <Text style={styles.note}>{tr("اتصال با نام کاربری و گذرواژه و گواهی معتبر. اندروید پروفایل موقت سیستم می‌سازد و پس از قطع از همین صفحه حذفش می‌کنیم.")}</Text>
+            <Input label={tr("نام میزبان سرور")} value={server} change={setServer} />
+            <Input label={tr("شناسهٔ IKE (اختیاری)")} value={identity} change={setIdentity} />
+            <Input label={tr("نام کاربری")} value={username} change={setUsername} />
+            <Input label={tr("گذرواژه")} value={secret} change={setSecret} secret />
+          </> : null}
+          {engine !== 'xray' && <Action disabled={pending || testing} label={pending ? tr("در حال شروع…") : tr("اتصال")} onPress={() => void connect()} />}
+        </>}
+
+        {pending && (engine === 'anyconnect' || isExtraEngine(engine)) && !activeEngine &&
+          <Action secondary label={tr("لغو اتصال")} onPress={() => { void native[engine]?.disconnect().catch(() => undefined); }} />}
+      </>}
+    </ScrollView>
+    </KeyboardAvoidingView>
+    {qrOutput && <XrayQrPreview language={language} data={qrOutput} onClose={() => setQrOutput(null)} layoutTheme={layoutTheme} colorScheme={colorScheme} />}
+    {ocEditOpen && <AnyConnectEditor language={language} visible={ocEditOpen} onClose={() => setOcEditOpen(false)} layoutTheme={layoutTheme} colorScheme={colorScheme}
+      onSaved={saved => {setOcRemembered(saved); setOcServer(saved.server); setOcUsername(saved.username); setOcSecret(''); setOcNotice(tr("اتصال ذخیره‌شده به‌روزرسانی شد."));setError('');}} />}
+    <SharedSettings visible={visible && settingsOpen} initialSection={settingsFromUpdate?'connection':undefined} onClose={() => {setSettingsOpen(false);setSettingsFromUpdate(false);}} layoutTheme={layoutTheme} colorScheme={colorScheme} onSelectTheme={onSelectTheme} language={language} onSelectLanguage={onSelectLanguage}
+      appearanceExtras={<><View style={styles.mapSettingDivider}>
+        <View style={styles.fill}>
+          <Text style={styles.settingTitle}>{tx('نقشهٔ پس‌زمینه','Map background')}</Text>
+          <Text style={[styles.small,styles.subscriptionCopy]}>{tx('نقشهٔ نقطه‌ای پشت کل صفحه','Full-screen dotted map')}</Text>
+        </View>
+        <Switch testID="ava-home-map-toggle" accessibilityLabel={tx('نقشهٔ پس‌زمینه','Map background')}
+          value={mapBackground} onValueChange={changeMapBackground} trackColor={{false:palette.line,true:palette.accentSoft}} thumbColor={mapBackground?palette.accent:palette.muted}/>
+      </View>
+      </>}>
+      <View style={styles.settingCard}>
+        <View style={styles.mapSetting}>
+          <View style={styles.fill}>
+            <Text style={styles.settingTitle}>{tx('موقعیت خروجی VPN','VPN exit location')}</Text>
+            <Text style={[styles.small,styles.subscriptionCopy]}>{tx('فقط از داخل VPN فعال یک درخواست به Cloudflare می‌رود. موقعیت تقریبی با DB-IP روی گوشی محاسبه می‌شود.','One request goes through the active VPN to Cloudflare. DB-IP determines the approximate location on-device.')}</Text>
+          </View>
+          <Switch testID="ava-vpn-exit-location-toggle" accessibilityLabel={tx('موقعیت خروجی VPN','VPN exit location')}
+            value={exitLocation} onValueChange={changeExitLocation} trackColor={{false:palette.line,true:palette.accentSoft}} thumbColor={exitLocation?palette.accent:palette.muted}/>
+        </View>
+      </View>
+        <AndroidVpnSetup language={language} theme={layoutTheme} colorScheme={colorScheme} compact />
+        <LocalProxySettings language={language} layoutTheme={layoutTheme} colorScheme={colorScheme} />
+        <XraySettingsPanel language={language} layoutTheme={layoutTheme} colorScheme={colorScheme} />
+        <AvaAppUpdateSettings updater={updates} palette={palette} language={language} />
+    </SharedSettings>
+  </SafeAreaView></VpnStyles.Provider>;
+}
+
+function Input({label, placeholder, value, change, multi = false, secret = false, max, submit, editable = true, ltr=false, clearLabel, onClear}: {label: string; placeholder?: string; value: string; change: (s: string) => void; multi?: boolean; secret?: boolean; max?: number; submit?: () => void; editable?: boolean; ltr?: boolean; clearLabel?: string; onClear?: () => void}) {
+  const styles = React.useContext(VpnStyles);
+  const [focused, setFocused] = useState(false);
+  return <View style={styles.field}>
+    <View style={styles.fieldHeader}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {!!clearLabel&&!!onClear&&<Pressable accessibilityRole="button" accessibilityLabel={clearLabel} onPress={onClear}
+        hitSlop={8} style={({pressed})=>[styles.clearButton,pressed&&styles.pressed]}>
+        <Text style={styles.clearButtonText}>{clearLabel}</Text>
+      </Pressable>}
+    </View>
+    <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor={styles.placeholder.color}
+      editable={editable} autoCapitalize="none" autoCorrect={false} importantForAutofill="no" textContentType="none"
+      spellCheck={false} secureTextEntry={secret} multiline={multi} returnKeyType={submit ? 'go' : undefined}
+      onSubmitEditing={submit} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
+      value={value} onChangeText={change} maxLength={max ?? (multi ? 65536 : 1024)}
+      style={[styles.input, focused && styles.inputFocused, multi && styles.multiline, ltr && {textAlign:"left",writingDirection:"ltr"}]} />
+  </View>;
+}
+
+function makeStyles(theme: LayoutTheme, colorScheme?: ColorScheme, rtl=true) {
+const p = getLayoutTokens(theme, colorScheme);
+return StyleSheet.create({
+  toolbar: {minHeight: 64, paddingHorizontal:16, borderBottomWidth:StyleSheet.hairlineWidth, borderColor:p.line, backgroundColor:p.nav, direction:'ltr'},
+  screenHeading:{flexDirection:rtl?'row-reverse':'row',direction:'ltr',gap:12,alignItems:'flex-start'},
+  dashboardSafe:{backgroundColor:p.homeVisual.dashboardBg},
+  dashboardScroll:{paddingHorizontal:0,paddingVertical:0,gap:0},
+  dashboardTools:{width:'100%',maxWidth:540,alignSelf:'center',paddingHorizontal:22,paddingBottom:24,gap:8},
+  dashboardToolsNarrow:{paddingHorizontal:16},
+  homePage:{width:'100%',maxWidth:640,alignSelf:'center'},
+  settingCard:{backgroundColor:p.panel,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,paddingHorizontal:14,paddingVertical:10},
+  mapSetting:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:12,paddingVertical:4},
+  mapSettingDivider:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:12,paddingTop:12,marginTop:4,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:p.line},
+  settingTitle:{color:p.ink,fontSize:15,fontWeight:'700',lineHeight:21,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
+  sectionHeading:{color:p.ink,fontSize:17,fontWeight:'800',textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr',marginTop:4},
+  detectBadge:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:p.controlRadius,borderWidth:1},
+  detectValid:{backgroundColor:p.accentSoft,borderColor:p.accent},
+  detectInvalid:{backgroundColor:p.dangerSoft,borderColor:p.danger},
+  detectText:{flex:1,fontSize:13,lineHeight:20,fontWeight:'700',textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
+  detectValidText:{color:p.accent},
+  loadingState:{paddingVertical:20,alignItems:'center',justifyContent:'center'},
+  emptyState:{alignItems:'center',justifyContent:'center',paddingVertical:24,paddingHorizontal:12,gap:6},
+  emptyTitle:{color:p.ink,fontSize:15,fontWeight:'700',textAlign:'center'},
+  emptyNote:{color:p.muted,fontSize:13,lineHeight:20,textAlign:'center'},
+  selectedSubRow:{borderColor:p.accent,backgroundColor:p.panelAlt},
+  subscriptionInfo:{gap:3,marginBottom:8},
+  subscriptionHeaderRow:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  subscriptionName:{color:p.ink,fontSize:15.5,fontWeight:'800',flex:1,minWidth:0},
+  selectedPill:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1,borderRadius:999,paddingHorizontal:8,paddingVertical:2,flexShrink:0},
+  selectedPillText:{color:p.accent,fontSize:11,fontWeight:'800'},
+  subscriptionCopy:{textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
+  subscriptionButtons:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',gap:6},
+  subscriptionUtilities:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',gap:6,marginTop:4,paddingTop:8,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:p.line},
+  subscriptionButton:{flexBasis:'48%',flexGrow:1,flexShrink:0,minHeight:44,paddingVertical:6},
+  subscriptionUtility:{flexBasis:'30%',flexGrow:1,flexShrink:0,minHeight:44,paddingVertical:6,backgroundColor:p.panelAlt},
+  subscriptionPrimary:{backgroundColor:p.accent,borderColor:p.accent},
+  subscriptionPrimaryText:{color:p.actionInk,fontWeight:'800'},
+  subscriptionButtonStacked:{flexBasis:'auto',alignSelf:'stretch'},
+  subscriptionButtonLabel:{flexShrink:1},
+  subscriptionAction:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1.5},
+  brandLockup:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7},
+  brandMark:{width:32,height:32,borderRadius:9},
+  toolbarActions:{flexDirection:'row',gap:6},
+  toolbarIcon:{width:44,minHeight:44,borderRadius:p.controlRadius,borderWidth:1,borderColor:p.line,backgroundColor:p.panelAlt,alignItems:'center',justifyContent:'center'},
+  homeLinks:{gap:10},
+  libraryActions:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8},
+  libraryStack:{flexDirection:'column'},
+  libraryControl:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:7,flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,
+    alignItems:'center',justifyContent:'center',paddingHorizontal:9,paddingVertical:6,backgroundColor:p.panelAlt,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius},
+  libraryControlLabel:{color:p.ink,fontSize:13,fontWeight:'700',textAlign:'center',flexShrink:1},
+  libraryGlyph:{color:p.accent},
+  libraryPressed:{opacity:.72},
+  librarySummary:{padding:12,gap:8},
+  libraryHeading:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8,alignItems:'center'},
+  libraryHeadingTitle:{flex:1,minWidth:0,fontSize:17},
+  libraryCounter:{backgroundColor:p.accentSoft,borderColor:p.line,borderWidth:1,borderRadius:p.controlRadius,paddingHorizontal:8,paddingVertical:3},
+  libraryCounterLabel:{color:p.accent,fontWeight:'800',fontSize:12},
+  libraryHint:{color:p.muted,fontSize:12,lineHeight:20,textAlign:rtl?'right':'left'},
+  librarySort:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:4,padding:3,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:p.field},
+  librarySortOption:{flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,paddingHorizontal:5,paddingVertical:4,alignItems:'center',justifyContent:'center',borderRadius:Math.max(4,p.controlRadius-3)},
+  librarySortActive:{backgroundColor:p.accentSoft},
+  libraryRow:{minHeight:54,paddingVertical:7},
+  libraryInfo:{backgroundColor:p.panelAlt},
+  libraryDetails:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:6,alignItems:'center'},libraryCopy:{gap:2,flex:1,minWidth:0,alignSelf:'stretch'},
+  libraryName:{color:p.ink,fontSize:15,fontWeight:'800',textAlign:rtl?'right':'left'},
+  libraryPills:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignSelf:'flex-start',flexWrap:'wrap',maxWidth:'48%',gap:5},
+  libraryPillsWide:{maxWidth:'100%',alignSelf:rtl?'flex-end':'flex-start'},
+  libraryPill:{color:p.muted,fontSize:12,fontWeight:'700',paddingHorizontal:7,paddingVertical:2,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:p.panel,fontVariant:['tabular-nums']},
+  libraryConnected:{color:p.success,borderColor:p.success,backgroundColor:p.accentSoft},
+  libraryGood:{color:p.success},
+  libraryNeutral:{color:p.ink},
+  libraryBad:{color:p.danger,borderColor:p.danger,backgroundColor:p.dangerSoft},
+  librarySelectedPill:{color:p.accent,borderColor:p.accent,backgroundColor:p.accentSoft},
+
+  errorCard:{padding:12,borderRadius:p.controlRadius,backgroundColor:p.dangerSoft},
+  topRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12},
+  compact: {alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 48, paddingHorizontal: 10, borderWidth: 1, borderColor: p.line, backgroundColor: p.panel, borderRadius: p.controlRadius},
+  compactText: {color: p.ink, fontWeight: '700', fontSize: 13},
+  managerButton:{minWidth:58,maxWidth:112,paddingHorizontal:11},
+  managerLabel:{textAlign:'center',textAlignVertical:'center',includeFontPadding:false},
+  safe: {flex: 1, backgroundColor: p.page},
+  fill: {flex: 1},
+  page: {flexGrow: 1, padding: 20, gap: 12},
+  brand: {color: p.accent, fontWeight: '800', fontSize: 18,flexShrink:1},
+  title: {color: p.ink, fontWeight: '800', fontSize: 22, textAlign: rtl?'right':'left', lineHeight: 31},
+  card: {backgroundColor: p.panel, borderColor: p.line, borderWidth: 1, borderRadius: p.surfaceRadius, padding: 18, gap: 7},
+  cardTitle: {color: p.ink, fontWeight: '700', fontSize: 19, textAlign: rtl?'right':'left'},
+  note: {color: p.muted, fontSize: 14, lineHeight: 23, textAlign: rtl?'right':'left'},
+  rowGroup: {gap: 7},
+  profileDetails: {flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', gap: 5},
+  savedName: {minHeight: 44, justifyContent: 'center', gap: 4},
+  subRow: {borderWidth: 1, borderColor: p.line, borderRadius: p.controlRadius, padding: 12, gap: 5, minHeight: 52},
+  subhead: {color: p.ink, fontSize: 17, fontWeight: '700', textAlign: rtl?'right':'left', marginTop: 10},
+  action: {alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: p.controlRadius, padding: 10, backgroundColor: p.accent},
+  secondary: {backgroundColor: p.panelAlt, borderColor: p.line, borderWidth: 1},
+  dangerAction: {backgroundColor: p.dangerSoft, borderColor: p.danger, borderWidth: 1},
+  actionText: {color: p.actionInk, fontWeight: '800', fontSize: 15},
+  secondaryText: {color: p.ink},
+  dangerActionText: {color: p.danger},
+  pressed: {opacity: 0.78},
+  engines: {flexDirection: 'row', gap: 10},
+  savedActions: {flexWrap: 'wrap', gap: 6},
+  savedCompact: {flexBasis:90,flexGrow:1,flexShrink:0},
+  engine: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderColor: p.line, borderWidth: 1, borderRadius: p.controlRadius},
+  selected: {backgroundColor: p.accentSoft, borderColor: p.accent},
+  disabled: {opacity: 0.55},
+  engineLabel: {color: p.ink, fontWeight: '700', flexShrink: 1},
+  small: {color: p.muted, fontSize: 12.5, lineHeight: 19},
+  field: {gap: 5},
+  fieldHeader: {direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  fieldLabel: {color:p.muted,fontSize:13.5,lineHeight:21,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr',flex:1,minWidth:0},
+  clearButton: {minHeight:32,paddingHorizontal:8,justifyContent:'center'},
+  clearButtonText: {color:p.accent,fontSize:12.5,fontWeight:'700'},
+  placeholder: {color: p.muted},
+  input: {color: p.ink, backgroundColor: p.field, borderColor: p.line, borderWidth: 1, borderRadius: p.controlRadius, minHeight: 48, padding: 12, textAlign: 'left'},
+  inputFocused: {borderColor: p.accent, borderWidth: 1.5},
+  multiline: {height: 128, textAlignVertical: 'top'},
+  error: {color: p.danger, textAlign: rtl?'right':'left', lineHeight: 23},
+});
+}
+const VpnStyles = React.createContext(makeStyles('neon'));

@@ -1,0 +1,188 @@
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {AppState, NativeModules, Platform, Pressable, StyleSheet, View} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {isRtlLanguage, ui, type AppLanguage} from './AppLanguage';
+import {Text} from './AvaText';
+import type {LayoutPalette} from './AvaTheme';
+
+type Release = {version: string; canDownload: boolean; prepared: boolean};
+type NativeUpdater = {
+  check(manual: boolean): Promise<Release | null>;
+  openReleasePage(): Promise<boolean>;
+  download(): Promise<boolean>;
+  installPrepared(): Promise<'opened' | 'permission_required'>;
+  openInstallSettings(): Promise<boolean>;
+};
+const updater: NativeUpdater | undefined = Platform.OS === 'android' ? NativeModules.AvaAppUpdates : undefined;
+const skipKey = 'avaclient.update.dismissed.v1';
+type Status = 'idle' | 'checking' | 'downloading' | 'ready' | 'available' | 'none' | 'permission' | 'opening' | 'opened' | 'error';
+
+export function useAvaAppUpdates(visible: boolean) {
+  const [release, setRelease] = useState<Release|null>(null);
+  const [dismissed, setDismissed] = useState<string|null|undefined>(undefined);
+  const [status, setStatus] = useState<Status>('idle');
+  const [errorCode, setErrorCode] = useState('');
+  const underway = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    if (updater) void AsyncStorage.getItem(skipKey).then(
+      value => {if (mounted.current) setDismissed(value);},
+      () => {if (mounted.current) setDismissed(null);},
+    );
+    return () => {mounted.current = false;};
+  }, []);
+  const rememberError = (err: unknown) => {
+    setErrorCode((err as {code?: string})?.code || '');
+    setStatus('error');
+  };
+  const check = useCallback(async (manual: boolean) => {
+    if (!updater || underway.current) return;
+    underway.current = true;
+    if (manual) setStatus('checking');
+    try {
+      const result = await updater.check(manual);
+      if (mounted.current) {
+        setRelease(result);
+        setStatus(result?.prepared ? 'ready' : result ? 'available' : manual ? 'none' : 'idle');
+      }
+    } catch (err) {
+      if (manual && mounted.current) rememberError(err);
+    } finally {underway.current = false;}
+  }, []);
+  useEffect(() => {
+    if (!visible || !updater) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const onActive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {if (AppState.currentState === 'active') void check(false);}, 1200);
+    };
+    onActive();
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') onActive();
+      else clearTimeout(timer);
+    });
+    return () => {clearTimeout(timer); sub.remove();};
+  }, [check, visible]);
+
+  const dismiss = () => {
+    if (!release) return;
+    setDismissed(release.version);
+    void AsyncStorage.setItem(skipKey, release.version).catch(() => undefined);
+  };
+  const download = async () => {
+    if (!updater || !release?.canDownload || underway.current) return;
+    underway.current = true;
+    setStatus('downloading');
+    try {
+      await updater.download();
+      if (mounted.current) {
+        setRelease(current => current ? {...current, prepared:true} : current);
+        setStatus('ready');
+      }
+    } catch (err) { if (mounted.current) rememberError(err); }
+    finally {underway.current = false;}
+  };
+  const install = async () => {
+    if (!updater || !release?.prepared || underway.current) return;
+    underway.current = true;
+    setStatus('opening');
+    try {
+      const next = await updater.installPrepared();
+      if (mounted.current) setStatus(next === 'permission_required' ? 'permission' : 'opened');
+    } catch (err) { if (mounted.current) rememberError(err); }
+    finally {underway.current = false;}
+  };
+  const open = async (target: 'release'|'permission') => {
+    if (!updater) return;
+    try {
+      if (target === 'release') await updater.openReleasePage();
+      else await updater.openInstallSettings();
+    } catch (err) { if (mounted.current) rememberError(err); }
+  };
+  return {
+    enabled: !!updater, release, status, errorCode, check, download, install, open, dismiss,
+    banner: !!release && dismissed !== undefined && dismissed !== release.version,
+    busy: status === 'checking' || status === 'downloading' || status === 'opening',
+  };
+}
+
+type UpdaterState = ReturnType<typeof useAvaAppUpdates>;
+type DisplayProps = {updater: UpdaterState; palette: LayoutPalette; language: AppLanguage};
+
+function Action({name, onPress, disabled, palette}: {
+  name:string; onPress:()=>void; disabled?:boolean; palette:LayoutPalette;
+}) {
+  return <Pressable accessibilityRole="button" disabled={disabled}
+    onPress={onPress} style={({pressed})=>[styles.action,{borderColor:palette.line,
+      backgroundColor:pressed?palette.raised:palette.panelAlt,
+      borderRadius:palette.controlRadius,opacity:disabled ? 0.5 : 1}]}>
+    <Text style={{color:palette.ink,fontWeight:'700',fontSize:13}}>{name}</Text>
+  </Pressable>;
+}
+
+export function AvaAppUpdateBanner({updater,language,palette,onView}: DisplayProps & {onView:()=>void}) {
+  if (!updater.banner || !updater.release) return null;
+  const rtl = isRtlLanguage(language);
+  const label = ui(language, 'نسخهٔ جدید آواکلاینت موجود است', 'A new Avaclient version is available');
+  return <View style={[styles.banner,{backgroundColor:palette.panel,borderColor:palette.line,borderRadius:palette.surfaceRadius}]}>
+    <Text accessibilityLiveRegion="polite" style={[styles.text,{color:palette.ink},rtl&&styles.rtl]}>{label}</Text>
+    <View style={[styles.row,rtl&&styles.rowRtl]}>
+      <Action name={ui(language,'دیدن به‌روزرسانی','View update')} palette={palette} onPress={onView} />
+      <Action name={ui(language,'بعداً','Not now')} palette={palette} onPress={updater.dismiss} />
+    </View>
+  </View>;
+}
+
+export function AvaAppUpdateSettings({updater,language,palette}: DisplayProps) {
+  if (!updater.enabled) return null;
+  const tr = (fa: string, en: string) => ui(language, fa, en);
+  const rtl = isRtlLanguage(language);
+  const v = updater.release?.version;
+  const errors: Record<string,string> = {
+    E_APK_DIGEST: tr('فایل با هش اعلام‌شده یکی نیست؛ نصب متوقف شد.', 'The APK did not match its published checksum. Installation stopped.'),
+    E_APK_INVALID: tr('فایل مناسب این برنامه یا این دستگاه نیست.', 'The APK does not match this app or device.'),
+    E_APK_SIGNER: tr('امضای APK با برنامهٔ نصب‌شده یکی نیست؛ نصب متوقف شد.', 'The APK signer differs from the installed app. Installation stopped.'),
+    E_APK_VERSION: tr('نسخهٔ داخل APK جدیدتر و مطابق ریلیز نیست.', 'The APK version is not newer or does not match the release.'),
+    E_STORAGE: tr('فضای کافی برای دانلود به‌روزرسانی وجود ندارد.', 'Not enough space to download the update.'),
+    E_NO_ASSET: tr('فایل تأییدشده برای نصب آماده نیست.', 'No verified APK is ready to install.'),
+    E_ACTION: tr('اندروید نتوانست این صفحه را باز کند.', 'Android could not open this screen.'),
+  };
+  const note: Partial<Record<Status,string>> = {
+    checking: tr('در حال بررسی GitHub…', 'Checking GitHub…'),
+    none: tr('نسخهٔ پایدار جدیدتری پیدا نشد.', 'No newer stable release was found.'),
+    downloading: tr('در حال دانلود و بررسی فایل…', 'Downloading and verifying…'),
+    ready: tr('فایل تأیید شد. نصب اتصال فعال آواکلاینت را قطع می‌کند.', 'APK verified. Updating interrupts an active Avaclient connection.'),
+    permission: tr('اگر می‌خواهی نصب کنی، اجازهٔ نصب را برای آواکلاینت در تنظیمات اندروید فعال کن و برگرد.', 'To install, allow Avaclient to install apps in Android settings, then return.'),
+    opening: tr('در حال باز کردن نصب‌کنندهٔ اندروید…', 'Opening the Android installer…'),
+    opened: tr('برای تکمیل نصب، تأیید اندروید لازم است.', 'Confirm in Android to finish installing.'),
+    error: errors[updater.errorCode] || tr('فعلاً به‌روزرسانی در دسترس نیست؛ بعداً دوباره بررسی کن.', 'Could not check or download the update. Try again later.'),
+  };
+  return <View style={[styles.panel,{backgroundColor:palette.panel,borderColor:palette.line,borderRadius:palette.surfaceRadius}]}>
+    <Text accessibilityRole="header" style={[styles.text,{color:palette.ink},rtl&&styles.rtl]}>{tr('به‌روزرسانی برنامه','App updates')}</Text>
+    {v ? <Text style={[{color:palette.ink},rtl&&styles.rtl]}>{tr('نسخهٔ جدید','New version')}: {v}</Text> : null}
+    {v && !updater.release?.canDownload ?
+      <Text style={[{color:palette.muted},rtl&&styles.rtl]}>{tr('APK قابل‌بررسی برای این دستگاه پیدا نشد. صفحهٔ ریلیز را ببین.', 'No verifiable APK for this device. See the release page.')}</Text> : null}
+    {note[updater.status] ? <Text accessibilityLiveRegion="polite" style={[{color:updater.status==='error'?palette.danger:palette.muted},rtl&&styles.rtl]}>{note[updater.status]}</Text> : null}
+    <View style={[styles.row,rtl&&styles.rowRtl]}>
+      {updater.release?.prepared ?
+        <Action name={tr('نصب به‌روزرسانی','Install update')} palette={palette} disabled={updater.busy} onPress={()=>void updater.install()} /> :
+        updater.release?.canDownload ?
+        <Action name={tr('دانلود به‌روزرسانی','Download update')} palette={palette} disabled={updater.busy} onPress={()=>void updater.download()} /> : null}
+      {updater.status==='permission' ?
+        <Action name={tr('تنظیمات نصب اندروید','Android install settings')} palette={palette} onPress={()=>void updater.open('permission')} /> : null}
+      <Action name={tr('بررسی نسخهٔ جدید','Check for updates')} palette={palette} disabled={updater.busy} onPress={()=>void updater.check(true)} />
+      <Action name={tr('صفحهٔ GitHub','GitHub releases')} palette={palette} disabled={updater.busy} onPress={()=>void updater.open('release')} />
+    </View>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  banner:{marginHorizontal:12,marginBottom:8,padding:10,borderWidth:1,gap:5},
+  panel:{padding:12,borderWidth:1,gap:8},
+  text:{fontSize:15,fontWeight:'800'},
+  rtl:{textAlign:'right',writingDirection:'rtl'},
+  row:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  rowRtl:{flexDirection:'row-reverse'},
+  action:{borderWidth:1,paddingHorizontal:9,minHeight:44,justifyContent:'center',alignItems:'center'},
+});

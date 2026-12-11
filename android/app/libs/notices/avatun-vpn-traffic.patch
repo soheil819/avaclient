@@ -1,0 +1,117 @@
+--- a/invoke.go
++++ b/invoke.go
+@@ -66,6 +66,12 @@
+ 		return encodeInvokeResponse(&XrayVersionResponse{Version: xray.XrayVersion()}, nil)
+ 	case LibXrayMethodGetXrayState:
+ 		return encodeInvokeResponse(&GetXrayStateResponse{Running: xray.GetXrayState()}, nil)
++	case LibXrayMethodGetVpnTraffic:
++		up, down, err := xray.VpnTraffic()
++		if err != nil {
++			return encodeInvokeResponse(nil, err)
++		}
++		return encodeInvokeResponse(&GetVpnTrafficResponse{UplinkBytes: up, DownlinkBytes: down}, nil)
+ 	case LibXrayMethodResetConnections:
+ 		return invokeResetConnections(request.Payload)
+ 	default:
+--- a/invoke_model.go
++++ b/invoke_model.go
+@@ -23,6 +23,7 @@
+ 	LibXrayMethodStopXray                    LibXrayMethod = "stopXray"
+ 	LibXrayMethodXrayVersion                 LibXrayMethod = "xrayVersion"
+ 	LibXrayMethodGetXrayState                LibXrayMethod = "getXrayState"
++	LibXrayMethodGetVpnTraffic               LibXrayMethod = "getVpnTraffic"
+ 	LibXrayMethodResetConnections            LibXrayMethod = "resetConnections"
+ )
+ 
+@@ -133,6 +134,11 @@
+ 	Running bool `json:"running"`
+ }
+ 
++type GetVpnTrafficResponse struct {
++	UplinkBytes   int64 `json:"uplinkBytes"`
++	DownlinkBytes int64 `json:"downlinkBytes"`
++}
++
+ type ResetConnectionsRequest struct {
+ 	KeepLocalAddrs []string `json:"keepLocalAddrs,omitempty"`
+ }
+--- /dev/null
++++ b/xray/avatun_vpn_traffic.go
+@@ -0,0 +1,30 @@
++package xray
++
++import (
++	"errors"
++
++	"github.com/xtls/xray-core/features/stats"
++)
++
++var errVpnTrafficUnavailable = errors.New("VPN traffic counters unavailable")
++
++// VpnTraffic snapshots the managed Core's own inbound tag "vpn". This control
++// operation is in-process; it does not register a listener, read global OS
++// totals, reset counters, persist samples, or expose connection identifiers.
++func VpnTraffic() (uplink, downlink int64, err error) {
++	coreServerMu.Lock()
++	defer coreServerMu.Unlock()
++	if coreServer == nil || !coreServer.IsRunning() {
++		return 0, 0, errVpnTrafficUnavailable
++	}
++	manager, ok := coreServer.GetFeature(stats.ManagerType()).(stats.Manager)
++	if !ok {
++		return 0, 0, errVpnTrafficUnavailable
++	}
++	up := manager.GetCounter("inbound>>>vpn>>>traffic>>>uplink")
++	down := manager.GetCounter("inbound>>>vpn>>>traffic>>>downlink")
++	if up == nil || down == nil {
++		return 0, 0, errVpnTrafficUnavailable
++	}
++	return up.Value(), down.Value(), nil
++}
+--- /dev/null
++++ b/xray/avatun_vpn_traffic_test.go
+@@ -0,0 +1,44 @@
++package xray
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/xtls/xray-core/features/stats"
++)
++
++func TestVpnTrafficReturnsOnlyOwnInboundCounters(t *testing.T) {
++	_ = StopXray()
++	config := "{\"stats\":{},\"outbounds\":[{\"protocol\":\"freedom\"}]}"
++	if err := RunXray(config); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = StopXray() })
++	if _, _, err := VpnTraffic(); !errors.Is(err, errVpnTrafficUnavailable) {
++		t.Fatalf("missing counter error = %v", err)
++	}
++	manager := coreServer.GetFeature(stats.ManagerType()).(stats.Manager)
++	for name, bytes := range map[string]int64{
++		"inbound>>>vpn>>>traffic>>>uplink":         123,
++		"inbound>>>vpn>>>traffic>>>downlink":       456,
++		"inbound>>>unrelated>>>traffic>>>downlink": 9999,
++	} {
++		c, err := manager.RegisterCounter(name)
++		if err != nil {
++			t.Fatal(err)
++		}
++		c.Add(bytes)
++	}
++	for i := 0; i < 2; i++ {
++		up, down, err := VpnTraffic()
++		if err != nil || up != 123 || down != 456 {
++			t.Fatalf("sample: up=%v down=%v err=%v", up, down, err)
++		}
++	}
++	if err := StopXray(); err != nil {
++		t.Fatal(err)
++	}
++	if _, _, err := VpnTraffic(); !errors.Is(err, errVpnTrafficUnavailable) {
++		t.Fatalf("stopped Core error = %v", err)
++	}
++}

@@ -1,0 +1,11 @@
+# avaTUN OpenVPN native adapter — corresponding sources and notices
+
+The OpenVPN 3 Core files in the OpenVPN 3 distribution are incorporated under the MPL-2.0 option. Original notices and terms for this and other components are included beside this file; this adapter is not OpenVPN Connect and is not affiliated with OpenVPN Inc.
+
+* OpenVPN 3 Core, unmodified upstream commit [285291ace90774c8fc9ba971b632a84666deee14](https://github.com/OpenVPN/openvpn3/tree/285291ace90774c8fc9ba971b632a84666deee14), [source archive](https://github.com/OpenVPN/openvpn3/archive/285291ace90774c8fc9ba971b632a84666deee14.tar.gz). Build disables compression libraries and OpenVPN DCO; only userspace TLS/TUN.
+* Asio [231cb29bab30f82712fcd54faaea42424cc6e710](https://github.com/chriskohlhoff/asio/tree/231cb29bab30f82712fcd54faaea42424cc6e710), Boost Software License 1.0.
+* fmt [407c905e45ad75fc29bf0f9bb7c5c2fd3475976f](https://github.com/fmtlib/fmt/tree/407c905e45ad75fc29bf0f9bb7c5c2fd3475976f), MIT license with documented exception; header only.
+* OpenSSL [3.5.10](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10), Apache-2.0, used as static archives. Release archive SHA-256: `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03`.
+* The app-owned JNI source and build recipe are in `android/app/src/main/openvpn-native/` in avaTUN source. Android NDK r27.1.12297006 provides libc++.
+
+The multi-ABI distribution builds this adapter for ARM64, ARMv7, x86 and x86_64. The adapter does not store a connection profile or its credentials, access external cert/key paths, or execute commands/plugins. It does not support TAP, third-party proxy auth, server challenge flows, WINS/PAC, private-key passphrases or unsupported DNS features. Require a self-contained `.ovpn` with `dev tun`, a supported TCP/UDP remote, `remote-cert-tls server`, and an inline CA or explicit SHA-256 pin. Inline client certificate/private key or username and password are supported according to the server's own authentication requirements. IPv4 full tunnel without a supplied DNS server fails closed. Android-only VPN permission and VPN slot constraints still apply. The connected state is emitted only after the authenticated OpenVPN session and OS VPN interface are ready; it is not an Internet reachability claim.

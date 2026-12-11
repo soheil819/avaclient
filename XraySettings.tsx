@@ -1,0 +1,194 @@
+import {isRtlLanguage, type AppLanguage} from './AppLanguage';
+import {componentText, componentLocale, type ComponentLabel} from './ComponentTranslations';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, NativeModules, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import {Text, TextInput} from './AvaText';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getLayoutTokens, type ColorScheme, type LayoutTheme } from './AvaTheme';
+
+type AppChoice = {id: string; name: string};
+const pageSize = 40;
+const appBridge = NativeModules.AvaXray as {listApps(): Promise<AppChoice[]>; appIcons(ids: string[]): Promise<Record<string, string>>} | undefined;
+type AppMode = 'all' | 'include' | 'exclude';
+type LocalProxyPrefs = {enabled:boolean;socks:number;http:number};
+const localProxyKey='avatun.xrayLocalProxy.v1';
+const initialLocalProxy:LocalProxyPrefs={enabled:false,socks:10808,http:10809};
+const validPorts=(v:LocalProxyPrefs)=>typeof v.enabled==='boolean'&&Number.isInteger(v.socks)&&Number.isInteger(v.http)&&
+  v.socks>=1024&&v.socks<=65535&&v.http>=1024&&v.http<=65535&&v.socks!==v.http;
+
+function useNewXraySettings() {
+  const [localProxy,updateLocalProxy]=useState(initialLocalProxy);
+  const proxyEdited=useRef(false);
+  useEffect(()=>{
+    let mounted=true;
+    void AsyncStorage.getItem(localProxyKey).then(raw=>{
+      if(!raw||!mounted||proxyEdited.current)return;
+      const parsed=JSON.parse(raw) as LocalProxyPrefs;
+      if(parsed&&validPorts(parsed))updateLocalProxy(parsed);
+    }).catch(()=>undefined);
+    return()=>{mounted=false;};
+  },[]);
+  const setLocalProxy=async(next:LocalProxyPrefs)=>{
+    if(!validPorts(next))throw new Error('Invalid local proxy ports');
+    proxyEdited.current=true;
+    await AsyncStorage.setItem(localProxyKey,JSON.stringify(next));
+    updateLocalProxy(next);
+  };
+  const [mtu, setMtu] = useState('1400');
+  const [dns, setDns] = useState('1.1.1.1');
+  const [ipv6, setIpv6] = useState(true);
+  const [probeUrl, setProbeUrl] = useState('https://www.gstatic.com/generate_204');
+  const [probeTimeout, setProbeTimeout] = useState('7');
+  const [probeMethod, setProbeMethod] = useState<'GET' | 'HEAD'>('GET');
+  const [probeMode, setProbeMode] = useState<'keepalive' | 'double' | 'single'>('keepalive');
+  const [appMode, setAppMode] = useState<AppMode>('all');
+  const [packages, setPackages] = useState<Record<AppMode, string[]>>({all: [], include: [], exclude: []});
+  const [routeDirect, setRouteDirect] = useState('');
+  const [routeProxy, setRouteProxy] = useState('');
+  const [routeBlocked, setRouteBlocked] = useState('');
+  const [routeOrder, setRouteOrder] = useState<'block-first' | 'proxy-first'>('block-first');
+  const [domainStrategy, setDomainStrategy] = useState<'AsIs' | 'IPIfNonMatch' | 'IPOnDemand'>('AsIs');
+  const options = () => {
+    const m = Number(mtu), timeout = Number(probeTimeout);
+    if (!Number.isInteger(m) || m < 1280 || m > 1500 || !Number.isInteger(timeout) || timeout < 5 || timeout > 15) return null;
+    return JSON.stringify({mtu: m, dns, ipv6, appMode, packages: packages[appMode], probeUrl, probeTimeout: timeout, probeMethod, probeMode, localProxy: localProxy.enabled ? {socks:localProxy.socks,http:localProxy.http} : null, routeOrder, domainStrategy, route_direct: routeDirect, route_proxy: routeProxy, route_blocked: routeBlocked});
+  };
+  return {localProxy,setLocalProxy,mtu, setMtu, dns, setDns, ipv6, setIpv6, probeUrl, setProbeUrl, probeTimeout, setProbeTimeout, probeMethod, setProbeMethod, probeMode, setProbeMode, appMode, setAppMode, packages, setPackages, routeDirect, setRouteDirect, routeProxy, setRouteProxy, routeBlocked, setRouteBlocked, routeOrder, setRouteOrder, domainStrategy, setDomainStrategy, options};
+}
+
+const Context = React.createContext<ReturnType<typeof useNewXraySettings> | null>(null);
+export function XraySettingsProvider({children}: {children: React.ReactNode}) {
+  const values = useNewXraySettings();
+  return <Context.Provider value={values}>{children}</Context.Provider>;
+}
+export function useXraySettings() {
+  const state = useContext(Context);
+  if (!state) throw new Error('XraySettingsProvider required');
+  return state;
+}
+export function XraySettingsPanel({layoutTheme, colorScheme, language='fa'}: {layoutTheme: LayoutTheme; colorScheme?: ColorScheme; language?:AppLanguage}) {
+  const t = (fa:ComponentLabel) => componentText(language,fa);
+  const rtl = isRtlLanguage(language);
+
+  const {mtu, setMtu, dns, setDns, ipv6, setIpv6, probeUrl, setProbeUrl, probeTimeout, setProbeTimeout, probeMethod, setProbeMethod, probeMode, setProbeMode, appMode, setAppMode, packages, setPackages, routeDirect, setRouteDirect, routeProxy, setRouteProxy, routeBlocked, setRouteBlocked, routeOrder, setRouteOrder, domainStrategy, setDomainStrategy} = useXraySettings();
+  const [apps, setApps] = useState<AppChoice[]>([]);
+  const [appFilter, setAppFilter] = useState('');
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const [page,setPage] = useState(0);
+  const [appIcons,setAppIcons] = useState<Record<string,string>>({});
+  const matching = useMemo(() => {
+    const query = appFilter.trim().toLowerCase();
+    return apps.filter(a => a.name.toLowerCase().includes(query) || a.id.toLowerCase().includes(query));
+  }, [apps,appFilter]);
+  const visibleApps = useMemo(() => matching.slice(page * pageSize, (page + 1) * pageSize), [matching,page]);
+  useEffect(() => {
+    setAppIcons({});
+    if (!open || appMode === 'all' || !appBridge?.appIcons || !visibleApps.length) return;
+    let active = true;
+    const run = setTimeout(() => {
+      void appBridge.appIcons(visibleApps.map(a=>a.id)).then(result => {
+        if (active) setAppIcons(result);
+      }).catch(() => undefined);
+    },100);
+    return () => {active = false; clearTimeout(run);};
+  }, [open,appMode,visibleApps]);
+
+  const p = getLayoutTokens(layoutTheme, colorScheme);
+  const align = rtl ? 'right' as const : 'left' as const;
+  const rowDir = rtl ? 'row-reverse' as const : 'row' as const;
+  const control = (label: string, onPress: () => void) =>
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={({pressed})=>[xrayStyles.engine,{borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:pressed?p.raised:p.panelAlt}]}>
+      <Text style={[xrayStyles.engineLabel,{color:p.ink}]}>{label}</Text>
+    </Pressable>;
+  const field = (label: string, value: string, change: (v:string) => void, max: number, numeric=false, naturalDir=false) => <View style={{gap:4}}>
+    <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{label}</Text>
+    <TextInput style={[xrayStyles.input,{color:p.ink,backgroundColor:p.field,borderColor:p.line,borderRadius:p.controlRadius},
+      naturalDir?{textAlign:align,writingDirection:rtl?'rtl':'ltr',fontFamily:undefined}:null]}
+      accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} importantForAutofill="no" value={value}
+      keyboardType={numeric?'number-pad':'default'} onChangeText={value=>change(numeric?value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>='۰'?0x06f0:0x0660))):value)} maxLength={max} />
+  </View>;
+  const loadApps = async () => {
+    try {
+      if (!appBridge) throw new Error();
+      setApps(await appBridge.listApps());
+      setError('');
+    } catch { setError(t("فهرست برنامه‌ها در دسترس نیست.")); }
+  };
+  return <View style={[xrayStyles.card,{backgroundColor:p.panel,borderRadius:p.surfaceRadius,borderColor:p.line}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={() => setOpen(v=>!v)}
+      style={({pressed})=>[xrayStyles.disclosure,{flexDirection:rowDir,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:pressed?p.raised:p.panelAlt}]}>
+      <Text style={[xrayStyles.cardTitle,{color:p.ink,textAlign:align,writingDirection:rtl?'rtl':'ltr',flex:1}]}>{t("تنظیمات Xray")}</Text>
+      <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
+        <Path d={open?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={p.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+      </Svg>
+    </Pressable>
+    {open && <>
+      <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("تنظیمات شبکه و مسیریابی از اتصال بعدی اعمال می‌شن.")}</Text>
+      <Text accessibilityRole="header" style={[xrayStyles.sectionTitle,{color:p.ink,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("شبکه و تست اتصال")}</Text>
+      {field(t("اندازهٔ MTU (۱۲۸۰ تا ۱۵۰۰)"), mtu, setMtu, 4, true)}
+      {field(t("DNS تونل (IP؛ با ویرگول جدا کنید)"), dns, setDns, 180)}
+      {control(ipv6 ? t("IPv6: روشن") : t("IPv6: خاموش"), () => setIpv6(!ipv6))}
+      {field(t("آدرس تست تأخیر"), probeUrl, setProbeUrl, 1024)}
+      {field(t("مهلت تست (۵ تا ۱۵ ثانیه)"), probeTimeout, setProbeTimeout, 2, true)}
+      <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("نوع درخواست از داخل پروکسی")}</Text>
+      <View style={[xrayStyles.engines,{flexDirection:rowDir}]}>{(['GET','HEAD'] as const).map(method => <Pressable key={method} accessibilityRole="radio" accessibilityState={{checked: probeMethod === method}} onPress={() => setProbeMethod(method)} style={({pressed})=>[xrayStyles.engine,{borderColor:probeMethod===method?p.accent:p.line,borderRadius:p.controlRadius,backgroundColor:probeMethod===method?p.accentSoft:pressed?p.raised:p.panelAlt}]}><Text style={[xrayStyles.engineLabel,{color:probeMethod===method?p.accent:p.ink}]}>{method}</Text></Pressable>)}</View>
+      <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("حالت تست؛ از دو درخواست، نتیجهٔ سریع‌تر نمایش داده می‌شود.")}</Text>
+      <View style={[xrayStyles.engines,{flexDirection:rowDir}]}>{([['keepalive','KeepAlive'],['double','Double'],['single',t("یک درخواست")]] as const).map(([m,label]) => <Pressable key={m} accessibilityRole="radio" accessibilityState={{checked: probeMode === m}} onPress={() => setProbeMode(m)} style={({pressed})=>[xrayStyles.engine,{borderColor:probeMode===m?p.accent:p.line,borderRadius:p.controlRadius,backgroundColor:probeMode===m?p.accentSoft:pressed?p.raised:p.panelAlt}]}><Text style={[xrayStyles.engineLabel,{color:probeMode===m?p.accent:p.ink}]}>{label}</Text></Pressable>)}</View>
+      {control(routeOpen ? t("بستن مسیریابی") : t("مسیریابی دامنه و IP"), () => setRouteOpen(!routeOpen))}
+      {routeOpen && <>
+        <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("دامنه یا IP/CIDR را با ویرگول جدا کنید. بدون قانون، مسیر پیش‌فرض پروکسی است. «مستقیم» ترافیک مقصدهای مشخص‌شده را از سرور پروکسی رد نمی‌کند.")}</Text>
+        {field(t("دامنه/IP مسدود"), routeBlocked, setRouteBlocked, 2048)}
+        {field(t("دامنه/IP مستقیم"), routeDirect, setRouteDirect, 2048)}
+        {field(t("دامنه/IP پروکسی"), routeProxy, setRouteProxy, 2048)}
+        {control(routeOrder === 'block-first' ? t("قانون مسدودسازی اول") : t("قانون پروکسی اول"), () => setRouteOrder(routeOrder === 'block-first' ? 'proxy-first' : 'block-first'))}
+        <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("شیوهٔ تطبیق دامنه و IP")}</Text>
+        <View style={[xrayStyles.engines,{flexDirection:rowDir}]}>{(['AsIs','IPIfNonMatch','IPOnDemand'] as const).map(strategy => <Pressable key={strategy} accessibilityRole="radio" accessibilityState={{checked: domainStrategy === strategy}} onPress={() => setDomainStrategy(strategy)} style={({pressed})=>[xrayStyles.engine,{borderColor:domainStrategy===strategy?p.accent:p.line,borderRadius:p.controlRadius,backgroundColor:domainStrategy===strategy?p.accentSoft:pressed?p.raised:p.panelAlt}]}><Text style={[xrayStyles.engineLabel,{color:domainStrategy===strategy?p.accent:p.ink}]}>{strategy}</Text></Pressable>)}</View>
+      </>}
+      <Text accessibilityRole="header" style={[xrayStyles.sectionTitle,{color:p.ink,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("ترافیک برنامه‌ها")}</Text>
+      <View style={[xrayStyles.engines,{flexDirection:rowDir}]}>{([['all',t("همه")],['include',t("فقط انتخابی‌ها")],['exclude',t("به‌جز انتخابی‌ها")]] as const).map(([m,label]) =>
+        <Pressable key={m} accessibilityRole="radio" accessibilityState={{checked: appMode === m}} onPress={() => {setAppMode(m); if (m !== 'all' && !apps.length) void loadApps();}} style={({pressed})=>[xrayStyles.engine,{borderColor:appMode===m?p.accent:p.line,borderRadius:p.controlRadius,backgroundColor:appMode===m?p.accentSoft:pressed?p.raised:p.panelAlt}]}><Text style={[xrayStyles.engineLabel,{color:appMode===m?p.accent:p.ink}]}>{label}</Text></Pressable>)}</View>
+      {appMode !== 'all' && <>
+        {field(t("جست‌وجوی برنامه"), appFilter, value=>{setAppFilter(value);setPage(0);}, 100, false, true)}
+        <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{packages[appMode].length.toLocaleString(componentLocale(language))} {t("برنامه انتخاب شده")}</Text>
+        {visibleApps.map(a => {
+          const checked = packages[appMode].includes(a.id);
+          return <Pressable key={a.id} accessibilityRole="checkbox" accessibilityLabel={a.name} accessibilityState={{checked}}
+            style={({pressed})=>[xrayStyles.subRow,xrayStyles.appRow,{flexDirection:rowDir,borderRadius:p.controlRadius,borderColor:checked?p.accent:p.line,backgroundColor:checked?p.accentSoft:pressed?p.raised:'transparent'}]}
+            onPress={() => setPackages(curr => ({...curr, [appMode]: checked ? curr[appMode].filter(id => id !== a.id) : [...curr[appMode], a.id]}))}>
+            {appIcons[a.id] ? <Image accessible={false} importantForAccessibility="no" source={{uri:appIcons[a.id]}} style={xrayStyles.appIcon} /> :
+              <View accessible={false} style={[xrayStyles.appIcon,{backgroundColor:p.accentSoft,alignItems:'center',justifyContent:'center'}]}><Text style={[xrayStyles.engineLabel,{color:p.ink}]}>{a.name.slice(0,1)}</Text></View>}
+            <View style={xrayStyles.appCopy}><Text style={[xrayStyles.engineLabel,{color:p.ink,textAlign:align}]} numberOfLines={1}>{a.name}</Text><Text style={[xrayStyles.small,{color:p.muted,textAlign:align}]} numberOfLines={1}>{a.id}</Text></View>
+            {checked && <Text accessible={false} style={[xrayStyles.appChecked,{color:p.accent}]}>✓</Text>}
+          </Pressable>;
+        })}
+        {matching.length > pageSize && <View style={[xrayStyles.engines,{flexDirection:rowDir}]}>
+          {page > 0 && control(t("صفحهٔ قبل"),()=>setPage(page-1))}
+          {(page+1)*pageSize < matching.length && control(t("صفحهٔ بعد"),()=>setPage(page+1))}
+        </View>}
+      </>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={{color:p.danger,textAlign:align}}>{error}</Text>}
+    </>}
+  </View>;
+}
+
+const xrayStyles = StyleSheet.create({
+  card: {borderWidth:1, padding:14, gap:10},
+  disclosure: {direction:'ltr', minHeight:46, paddingHorizontal:12, alignItems:'center', justifyContent:'space-between', borderWidth:1, gap:8},
+  cardTitle: {fontSize:15, fontWeight:'800', flexShrink:1},
+  sectionTitle: {fontSize:15, fontWeight:'800', marginTop:4, flexShrink:1},
+  note: {fontSize:13, lineHeight:20},
+  engines: {direction:'ltr', gap:6, flexWrap:'wrap'},
+  engine: {minHeight:44, flexGrow:1, paddingHorizontal:10, paddingVertical:8, alignItems:'center', justifyContent:'center', borderWidth:1},
+  engineLabel: {fontWeight:'700'},
+  subRow: {minHeight:44, padding:10, borderWidth:1, justifyContent:'center'},
+  appRow: {direction:'ltr', alignItems:'center', gap:10, minHeight:54},
+  appIcon: {width:34, height:34, borderRadius:8},
+  appCopy: {flex:1, minWidth:0, gap:2},
+  appChecked: {fontWeight:'800', fontSize:18},
+  small: {fontSize:12},
+  input: {borderWidth:1, padding:10, minHeight:48, textAlign:'left', writingDirection:'ltr', fontFamily:'monospace'},
+});

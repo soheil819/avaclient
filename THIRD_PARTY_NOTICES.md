@@ -1,0 +1,22 @@
+# Third-party notices and corresponding source map
+
+The root license covers original files only; retaining these notices does not
+relicense vendored files, data or libraries.
+
+| Component | Origin and terms | Local changes / notices |
+| --- | --- | --- |
+| libXray and Xray-core | [libXray MIT](https://github.com/XTLS/libXray/tree/69def19be2028c4f7f2b638dc46c359808bae525); [Xray-core MPL 2.0](https://github.com/XTLS/Xray-core/tree/676eaf66f8f0) | Pins, patches and wrapped SSH source in `android/app/libs/notices/`. Patched x/crypto retains its BSD license. |
+| OpenConnect 9.21 | [OpenConnect LGPL 2.1 library](https://gitlab.com/openconnect/openconnect/-/tree/8b702bf2dbaf11302ed98629214b1df5d50a12aa) | Source archive checksum and patch in `android/app/libs/notices/openconnect/`. Android packages the JNI library separately; see native-build instructions for rebuilding/replacing it. Full APK redistribution requires matching source and applicable relinking compliance. |
+| OpenVPN 3 Core | [Pinned upstream source](https://github.com/OpenVPN/openvpn3/tree/285291ace90774c8fc9ba971b632a84666deee14), used under the MPL 2.0 option | App JNI bridge under `android/app/src/main/openvpn-native/`; notices include upstream Core, OpenSSL, Asio and fmt under `android/app/src/main/assets/openvpn-notices/`. |
+| WireGuard Android Tunnel | [WireGuard Android source](https://git.zx2c4.com/wireguard-android/); Maven coordinate `com.wireguard.android:tunnel:1.0.20260102` | Upstream POM identifies Apache-2.0. Audit the native artifacts and embedded notices as well before APK release. |
+| AmneziaWG | [Pinned Android sources](https://github.com/amnezia-vpn/amneziawg-android/tree/ff15093bf3856fea0947923474870b86efb682f0); Go engine pinned in `native/amneziawg/go.mod` | Android bridge, upstream terms and local changes in `native/amneziawg/` and `android/app/src/main/assets/amneziawg-notices/`. |
+| Open-SSTP-Client | [Upstream](https://github.com/kittoku/Open-SSTP-Client) | Vendored modified Kotlin subset in `android/app/src/main/java/kittoku/`; pinned source and original license in `android/app/src/main/assets/sstp-notices/`. |
+| ZXing and JourneyApps | [ZXing](https://github.com/zxing/zxing), [JourneyApps](https://github.com/journeyapps/zxing-android-embedded) | Pinned Maven artifacts; notices in `android/app/src/main/assets/qr-notices/`. |
+| DB-IP and Natural Earth | [DB-IP Country Lite, CC BY 4.0](https://db-ip.com/db/download/ip-to-country-lite), [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) | Attribution, dates and transformations in `android/app/src/main/assets/geoip/NOTICE.txt`. |
+| Noto Sans Arabic | SIL Open Font License 1.1 | License in `assets/NotoSansArabic-OFL.txt` and Android font notices. |
+
+Dependencies resolved via npm, Maven, Go and the SDK also retain their upstream
+licenses; see the dependency lockfiles and package notices. Before public
+binary distribution, produce a per-release inventory of the exact bundled
+components and publish corresponding source, changes and build/relink steps
+as applicable. No third-party product logos are included in this candidate.

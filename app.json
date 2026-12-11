@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Avaclient",
+    "slug": "avatun-mobile",
+    "version": "1.4.3",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.avatun.mobile",
+      "versionCode": 9
+    },
+    "plugins": [
+      "expo-font"
+    ],
+    "icon": "./assets/avatun-logo.png"
+  }
+}

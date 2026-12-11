@@ -1,0 +1,250 @@
+--- a/openconnect.h
++++ b/openconnect.h
+@@ -790,7 +790,7 @@
+ /* Callback to allow binding a newly created socket's file descriptor to
+    a specific interface, e.g. with SO_BINDTODEVICE. This tells the kernel
+    not to route the traffic in question over the VPN tunnel. */
+-typedef void (*openconnect_protect_socket_vfn) (void *privdata, int fd);
++typedef int (*openconnect_protect_socket_vfn) (void *privdata, int fd);
+ void openconnect_set_protect_socket_handler(struct openconnect_info *vpninfo,
+ 					    openconnect_protect_socket_vfn protect_socket);
+ 
+--- a/ssl.c
++++ b/ssl.c
+@@ -93,8 +93,8 @@
+ 	if (set_sock_nonblock(sockfd))
+ 		goto sockerr;
+ 
+-	if (vpninfo->protect_socket)
+-		vpninfo->protect_socket(vpninfo->cbdata, sockfd);
++	if (vpninfo->protect_socket && vpninfo->protect_socket(vpninfo->cbdata, sockfd))
++		return -EPERM;
+ 
+ 	if (connect(sockfd, addr, addrlen) < 0 && !connect_pending()) {
+ 	sockerr:
+@@ -1124,8 +1124,10 @@
+ 		vpn_perror(vpninfo, _("Open UDP socket"));
+ 		return -EINVAL;
+ 	}
+-	if (vpninfo->protect_socket)
+-		vpninfo->protect_socket(vpninfo->cbdata, fd);
++	if (vpninfo->protect_socket && vpninfo->protect_socket(vpninfo->cbdata, fd)) {
++		closesocket(fd);
++		return -EPERM;
++	}
+ 
+ 	sndbuf = vpninfo->ip_info.mtu;
+ 	if (!sndbuf)
+--- a/jni.c
++++ b/jni.c
+@@ -245,19 +245,24 @@
+ 	return ret;
+ }
+ 
+-static void protect_socket_cb(void *privdata, int fd)
++static int protect_socket_cb(void *privdata, int fd)
+ {
+ 	struct libctx *ctx = privdata;
+ 	jmethodID mid;
+-
+-	if ((*ctx->jenv)->PushLocalFrame(ctx->jenv, 256) < 0)
+-		return;
+-
+-	mid = get_obj_mid(ctx, ctx->jobj, "onProtectSocket", "(I)V");
+-	if (mid)
+-		(*ctx->jenv)->CallVoidMethod(ctx->jenv, ctx->jobj, mid, fd);
++	int result = -EPERM;
++
++	if ((*ctx->jenv)->PushLocalFrame(ctx->jenv, 16) < 0)
++		return result;
++
++	mid = get_obj_mid(ctx, ctx->jobj, "onProtectSocket", "(I)Z");
++	if (mid && (*ctx->jenv)->CallBooleanMethod(ctx->jenv, ctx->jobj, mid, fd) &&
++	    !(*ctx->jenv)->ExceptionCheck(ctx->jenv))
++		result = 0;
++	if ((*ctx->jenv)->ExceptionCheck(ctx->jenv))
++		(*ctx->jenv)->ExceptionClear(ctx->jenv);
+ 
+ 	(*ctx->jenv)->PopLocalFrame(ctx->jenv, NULL);
++	return result;
+ }
+ 
+ static void stats_cb(void *privdata, const struct oc_stats *stats)
+--- a/http.c
++++ b/http.c
+@@ -667,13 +667,10 @@
+ 		}
+ 
+ 		if (strcasecmp(vpninfo->hostname, host) || port != vpninfo->port) {
+-			openconnect_set_hostname(vpninfo, host);
+-			vpninfo->port = port;
+-
+-			/* Kill the existing connection, and a new one will happen */
+-			openconnect_close_https(vpninfo, 0);
+-			openconnect_clear_cookies(vpninfo);
+-			vpninfo->redirect_type = REDIR_TYPE_NEWHOST;
++			free(host);
++			free(vpninfo->redirect_url);
++			vpninfo->redirect_url = NULL;
++			return -EPERM;
+ 		}
+ 		free(host);
+ 
+--- a/auth.c
++++ b/auth.c
+@@ -1550,84 +1550,23 @@
+ 		}
+ 		if (form && form->action) {
+ 			vpninfo->redirect_url = strdup(form->action);
+-			handle_redirect(vpninfo);
+-		}
+-		break;
+-	}
+-	if (vpninfo->xmlpost)
+-		vpn_progress(vpninfo, PRG_INFO, _("XML POST enabled\n"));
+-
+-	/* Step 4: Run the CSD trojan, if applicable */
+-	if (vpninfo->csd_starturl && vpninfo->csd_waiturl) {
+-		buflen = 0;
+-
+-		if (vpninfo->urlpath) {
+-			form_path = strdup(vpninfo->urlpath);
+-			if (!form_path) {
++			if (!vpninfo->redirect_url) {
+ 				result = -ENOMEM;
+ 				goto out;
+ 			}
+-		}
+-
+-		/* fetch the CSD program, if available */
+-		if (vpninfo->csd_stuburl) {
+-			vpninfo->redirect_url = vpninfo->csd_stuburl;
+-			vpninfo->csd_stuburl = NULL;
+-			handle_redirect(vpninfo);
+-
+-			buflen = do_https_request(vpninfo, "GET", NULL, NULL, &form_buf, NULL, HTTP_NO_FLAGS);
+-			if (buflen <= 0) {
+-				if (vpninfo->csd_wrapper) {
+-					vpn_progress(vpninfo, PRG_ERR,
+-					             _("Couldn't fetch CSD stub. Proceeding anyway with CSD wrapper script.\n"));
+-					buflen = 0;
+-				} else {
+-					result = -EINVAL;
+-					goto out;
+-				}
+-			} else
+-				vpn_progress(vpninfo, PRG_INFO,
+-					     _("Fetched CSD stub for %s platform (size is %d bytes).\n"),
+-					     vpninfo->platname, buflen);
+-		}
+-
+-		/* This is the CSD stub script, which we now need to run */
+-		result = run_csd_script(vpninfo, form_buf, buflen);
+-		if (result)
+-			goto out;
+-
+-		/* vpninfo->urlpath now points to the wait page */
+-		while (1) {
+-			result = do_https_request(vpninfo, "GET", NULL, NULL, &form_buf, NULL, HTTP_NO_FLAGS);
+-			if (result <= 0)
+-				break;
+-
+-			result = check_response_type(vpninfo, form_buf);
+-			if (result <= 0)
+-				break;
+-
+-			vpn_progress(vpninfo, PRG_INFO,
+-				     _("Refreshing %s after 1 second...\n"),
+-				     vpninfo->urlpath);
+-			sleep(1);
+-		}
+-		if (result < 0)
+-			goto out;
+-
+-		/* refresh the form page, to see if we're authorized now */
+-		free(vpninfo->urlpath);
+-		vpninfo->urlpath = form_path;
+-		form_path = NULL;
+-
+-		result = do_https_request(vpninfo,
+-					  vpninfo->xmlpost ? "POST" : "GET",
+-					  request_body_type, request_body, &form_buf, NULL, HTTP_REDIRECT);
+-		if (result < 0)
+-			goto out;
+-
+-		result = parse_xml_response(vpninfo, form_buf, &form, NULL);
+-		if (result < 0)
+-			goto out;
++			result = handle_redirect(vpninfo);
++			if (result < 0)
++				goto out;
++		}
++		break;
++	}
++	if (vpninfo->xmlpost)
++		vpn_progress(vpninfo, PRG_INFO, _("XML POST enabled\n"));
++
++	/* Android preview deliberately does not fetch or execute posture scripts. */
++	if (vpninfo->csd_starturl || vpninfo->csd_waiturl || vpninfo->csd_stuburl) {
++		result = -EOPNOTSUPP;
++		goto out;
+ 	}
+ 
+ 	/* Step 5: Ask the user to fill in the auth form; repeat as necessary */
+@@ -1656,7 +1595,13 @@
+ 			goto out;
+ 		if (form->action) {
+ 			vpninfo->redirect_url = strdup(form->action);
+-			handle_redirect(vpninfo);
++			if (!vpninfo->redirect_url) {
++				result = -ENOMEM;
++				goto out;
++			}
++			result = handle_redirect(vpninfo);
++			if (result < 0)
++				goto out;
+ 		}
+ 	}
+ 
+--- a/java/src/org/infradead/libopenconnect/LibOpenConnect.java
++++ b/java/src/org/infradead/libopenconnect/LibOpenConnect.java
+@@ -63,9 +63,9 @@
+ 
+ 	/* optional callbacks */
+ 
+-	public int onValidatePeerCert(String msg) { return 0; }
++	public int onValidatePeerCert(String msg) { return -1; }
+ 	public int onWriteNewConfig(byte[] buf) { return 0; }
+-	public void onProtectSocket(int fd) { }
++	public boolean onProtectSocket(int fd) { return false; }
+ 	public void onStatsUpdate(VPNStats stats) { }
+ 	public int onTokenLock() { return 0; }
+ 	public int onTokenUnlock(String newToken) { return 0; }
+@@ -317,6 +317,7 @@
+ 
+ 	static synchronized native void globalInit();
+ 	static {
++		System.loadLibrary("openconnect");
+ 		globalInit();
+ 	}
+ 
+--- a/openssl.c
++++ b/openssl.c
+@@ -1696,7 +1696,7 @@
+ 	if (param)
+ 		X509_VERIFY_PARAM_set_flags(param, X509_V_FLAG_PARTIAL_CHAIN);
+ #endif
+-	if (!X509_verify_cert(ctx)) {
++	if (X509_verify_cert(ctx) != 1) {
+ 		err_string = X509_verify_cert_error_string(X509_STORE_CTX_get_error(ctx));
+ 	} else {
+ 		if (vpninfo->sni && vpninfo->sni[0]) {
+@@ -1725,6 +1725,8 @@
+ 			return 1;
+ 	}
+ 
++	X509_free(vpninfo->peer_cert);
++	vpninfo->peer_cert = NULL;
+ 	return 0;
+ }
+ 

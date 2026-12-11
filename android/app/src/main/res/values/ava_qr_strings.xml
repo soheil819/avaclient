@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ava_qr_cancel">انصراف</string>
+    <string name="ava_qr_aim">QR را داخل کادر بگیرید</string>
+    <string name="ava_qr_permission_explanation">برای خواندن QR، اجازهٔ دوربین لازم است.</string>
+    <string name="ava_qr_share">اشتراک‌گذاری QR</string>
+</resources>

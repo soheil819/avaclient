@@ -1,0 +1,191 @@
+import {isRtlLanguage, languageChoices, type AppLanguage} from './AppLanguage';
+import {adminUi} from './AdminTranslations';
+import React from 'react';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import Svg, {Path} from 'react-native-svg';
+import HeaderControl from './HeaderControl';
+import {avaFontFamily,ControlLabel,kurdishFontFamily,Text} from './AvaText';
+import {useReduceMotion} from './AvaConnectionOrb';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { colorSchemes, defaultColorScheme, getLayoutTokens, layoutTokens, type ColorScheme, type LayoutTheme } from './AvaTheme';
+
+export type ThemeSettingsProps = {
+  layoutTheme: LayoutTheme;
+  colorScheme?: ColorScheme;
+  onSelectTheme: (layout: LayoutTheme, colorScheme: ColorScheme) => void;
+};
+
+type Props = ThemeSettingsProps & {
+  visible: boolean;
+  onClose: () => void;
+  language?: AppLanguage;
+  initialSection?: 'connection' | 'appearance' | 'language';
+  onSelectLanguage?: (language: AppLanguage) => void;
+  children?: React.ReactNode;
+  appearanceExtras?: React.ReactNode;
+};
+
+const layouts = [
+  { id: 'neon', fa: 'نئون', en: 'Neon', subFa: 'تیره و زنده', subEn: 'Dark operational' },
+  { id: 'atlas', fa: 'اطلس', en: 'Atlas', subFa: 'کاغذی و روشن', subEn: 'Warm paper' },
+] as const;
+
+export default function SharedSettings({ visible, onClose, layoutTheme, colorScheme = defaultColorScheme, onSelectTheme, language = 'fa', onSelectLanguage, children, initialSection, appearanceExtras }: Props) {
+  const rtl = isRtlLanguage(language);
+  const reduce = useReduceMotion();
+  const tr = (fa: string, en: string) => adminUi(language, fa, en);
+  const [section,setSection] = React.useState<'connection'|'appearance'|'language'>(() => children ? 'connection' : 'appearance');
+  const sections: Array<'connection'|'appearance'|'language'> = [
+    ...(children ? ['connection' as const] : []),
+    'appearance',
+    ...(onSelectLanguage ? ['language' as const] : []),
+  ];
+  const scroll = React.useRef<ScrollView>(null);
+  React.useEffect(() => { if (visible && initialSection) { setSection(initialSection); scroll.current?.scrollTo({y:0,animated:false}); } }, [visible, initialSection]);
+  const theme = getLayoutTokens(layoutTheme, colorScheme);
+  const isDefaultColor = colorScheme === defaultColorScheme;
+  const surface = { backgroundColor: theme.panel, borderColor: theme.line, borderRadius: theme.surfaceRadius };
+  const caption = [styles.caption, { color: theme.muted }, rtl && styles.textRtl];
+  const heading = [styles.heading, { color: theme.ink }, rtl && styles.textRtl];
+  const subHeading = [styles.subHeading, { color: theme.ink }, rtl && styles.textRtl];
+  const choiceStyle = (selected: boolean, pressed = false) => [
+    styles.choice,
+    { backgroundColor: selected ? theme.accentSoft : pressed ? theme.raised : theme.panelAlt,
+      borderColor: selected ? theme.accent : theme.line, borderWidth: selected ? 1.5 : 1,
+      borderRadius: theme.controlRadius },
+  ];
+
+  return <Modal visible={visible} onRequestClose={onClose} animationType={reduce ? 'none' : 'slide'} presentationStyle="fullScreen">
+    <SafeAreaView style={[styles.safe, {backgroundColor:Platform.OS==='android' ? theme.hero : theme.page}]} edges={['top']}>
+      <SafeAreaView style={[styles.safe,{backgroundColor:theme.page}]} edges={['left','right','bottom']}>
+      {/* Android shows light system icons on this dialog's own window. Keep the top inset dark in Atlas too. */}
+      <StatusBar style={Platform.OS==='android' || layoutTheme!=='atlas' ? 'light' : 'dark'} />
+      <View style={[styles.header, { borderBottomColor: theme.line, backgroundColor: theme.nav }, rtl && styles.rowRtl]}>
+        <Text accessibilityRole="header" textBreakStrategy="simple" style={[styles.title,rtl && styles.textRtl,{color:theme.ink}]}>{tr('تنظیمات برنامه', 'App settings')}</Text>
+        <HeaderControl label={tr('بستن','Close')} onPress={onClose} icon="close" rtl={rtl} palette={theme}/>
+      </View>
+      <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        {sections.length > 1 && <View accessibilityRole="tablist" style={[styles.sections,rtl && styles.rowRtl,{backgroundColor:theme.nav,borderColor:theme.line}]}>
+          {sections.map(key => <Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:section===key}}
+            onPress={() => {Keyboard.dismiss();setSection(key);scroll.current?.scrollTo({y:0,animated:false});}}
+            style={({pressed}) => [...choiceStyle(section===key, pressed), styles.tabChoice]}>
+            <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}
+              style={{color:section===key?theme.accent:theme.ink,fontWeight:section===key?'800':'700',fontSize:13.5}}>
+              {key==='connection' ? tr('اتصال و دسترسی‌ها', 'Connection') : key === 'appearance' ? tr('ظاهر و رنگ', 'Appearance') : tr('زبان','Language')}
+            </ControlLabel>
+          </Pressable>)}
+        </View>}
+        <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {!!children && <View style={[styles.sectionContent,section!=='connection' && styles.hidden]}>{children}</View>}
+          {onSelectLanguage && section === 'language' && <View style={[styles.card, surface]}>
+            <Text accessibilityRole="header" style={heading}>{tr('زبان برنامه', 'App language')}</Text>
+            <View accessibilityRole="radiogroup" style={[styles.swatches, rtl && styles.rowRtl]}>
+              {languageChoices.map(item => {
+                const selected = language === item.id;
+                return <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{checked:selected}}
+                  accessibilityLabel={item.label} onPress={() => onSelectLanguage(item.id)}
+                  style={({pressed}) => [...choiceStyle(selected, pressed), item.id === 'en' ? styles.primaryLanguage : styles.languageChoice]}>
+                  <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{
+                    color:selected ? theme.accent : theme.ink,fontWeight:selected?'800':'700',
+                    fontFamily:item.id === 'ckb' ? kurdishFontFamily : avaFontFamily,
+                  }}>{item.label}</ControlLabel>
+                </Pressable>;
+              })}
+            </View>
+          </View>}
+          <View style={[styles.card, surface, section!=='appearance' && styles.hidden]}>
+            <Text accessibilityRole="header" style={heading}>{tr('تم', 'Theme')}</Text>
+            <Text style={caption}>{tr('همین تم در کلاینت VPN و مدیر سرور اعمال می‌شود.', 'The VPN client and server manager share this theme.')}</Text>
+            <Text style={subHeading}>{tr('چیدمان', 'Layout')}</Text>
+            <View accessibilityRole="radiogroup" style={[styles.layoutRow, rtl && styles.rowRtl]}>
+              {layouts.map(item => {
+                const selected = layoutTheme === item.id;
+                const preview = getLayoutTokens(item.id, colorScheme);
+                return <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{checked: selected}}
+                  onPress={() => onSelectTheme(item.id, colorScheme)}
+                  style={({pressed}) => [...choiceStyle(selected, pressed), styles.flexChoice, styles.layoutChoice]}>
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                    style={[styles.layoutPreview,{backgroundColor:preview.page,borderColor:preview.line}]}>
+                    <View style={[styles.layoutPreviewOrb,{backgroundColor:preview.panel,borderColor:item.id==='neon'?preview.accent:preview.ink}]}>
+                      <View style={[styles.layoutPreviewDot,{backgroundColor:preview.accent}]}/>
+                    </View>
+                    <View style={[styles.layoutPreviewBar,{backgroundColor:preview.panel,borderColor:preview.line}]}/>
+                  </View>
+                  <ControlLabel style={{color: selected ? theme.accent : theme.ink, fontWeight: '800', fontSize: 15}}>{tr(item.fa, item.en)}</ControlLabel>
+                  <Text style={[styles.layoutSub,{color:theme.muted}]}>{tr(item.subFa, item.subEn)}</Text>
+                </Pressable>;
+              })}
+            </View>
+            <Text style={subHeading}>{tr('رنگ‌بندی', 'Color palette')}</Text>
+            <View accessibilityRole="radiogroup" style={[styles.swatches, rtl && styles.rowRtl]}>
+              {colorSchemes.map(preset => {
+                const selected = colorScheme === preset.id;
+                return <Pressable key={preset.id}
+                  accessibilityRole="radio" accessibilityState={{checked: selected}}
+                  accessibilityLabel={tr(preset.name,preset.nameEn)}
+                  onPress={() => onSelectTheme(layoutTheme, preset.id)}
+                  style={({pressed}) => [...choiceStyle(selected, pressed), styles.colorChoice]}>
+                  <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.swatchRow}>
+                    <View style={styles.swatch}>
+                      <View style={[styles.color, {backgroundColor: preset.primary}]} />
+                      <View style={[styles.color, {backgroundColor: preset.secondary}]} />
+                    </View>
+                    {selected && <View style={[styles.checkDot,{backgroundColor:theme.accent}]}>
+                      <Svg width={10} height={10} viewBox="0 0 16 16" accessible={false}>
+                        <Path d="M3.2 8.4 6.5 11.7 12.8 4.8" fill="none" stroke={theme.actionInk} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"/>
+                      </Svg>
+                    </View>}
+                  </View>
+                  <ControlLabel style={{color: selected ? theme.accent : theme.ink, fontWeight: selected ? '800' : '600'}}>{tr(preset.name,preset.nameEn)}</ControlLabel>
+                </Pressable>;
+              })}
+            </View>
+            <Pressable accessibilityRole="button" accessibilityState={{disabled:isDefaultColor}} disabled={isDefaultColor}
+              onPress={() => onSelectTheme(layoutTheme, defaultColorScheme)}
+              style={({pressed}) => [...choiceStyle(false, pressed), isDefaultColor && styles.disabled]}>
+              <Text style={{color: isDefaultColor ? theme.muted : theme.accent, fontWeight: '700'}}>{tr('بازگشت به رنگ پایه', 'Reset color')}</Text>
+            </Pressable>
+            {appearanceExtras}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SafeAreaView>
+  </Modal>;
+}
+
+const styles = StyleSheet.create({
+  safe: {flex: 1},
+  header: {borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 10},
+  rowRtl: {flexDirection: 'row-reverse'},
+  textRtl: {textAlign: 'right', writingDirection: 'rtl'},
+  title: {fontWeight: '800', fontSize: 20, flex: 1, minWidth:0},
+  heading: {fontWeight: '800', fontSize: 16},
+  subHeading: {fontWeight: '700', fontSize: 14, opacity: 0.9},
+  caption: {fontSize: 13, lineHeight: 20},
+  content: {padding: 16, paddingBottom: 32, gap: 14},
+  sections:{flexDirection:'row',flexWrap:'wrap',gap:8,paddingHorizontal:16,paddingVertical:10,borderBottomWidth:StyleSheet.hairlineWidth},
+  sectionContent:{gap:14},
+  hidden:{display:'none'},
+  card: {borderWidth: 1, padding: 14, gap: 12},
+  layoutRow: {flexDirection: 'row', gap: 10},
+  flexChoice: {flex: 1},
+  tabChoice: {flex: 1, minWidth: 96},
+  layoutChoice: {paddingVertical: 12, gap: 6},
+  layoutPreview: {width: '100%', height: 42, borderRadius: 10, borderWidth: 1, padding: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6},
+  layoutPreviewOrb: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center'},
+  layoutPreviewDot: {width: 8, height: 8, borderRadius: 4},
+  layoutPreviewBar: {flex: 1, height: 14, borderRadius: 6, borderWidth: 1},
+  layoutSub: {fontSize: 11.5, lineHeight: 16, textAlign: 'center'},
+  choice: {minHeight: 44, paddingHorizontal: 10, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1},
+  primaryLanguage: {flexBasis:'100%',flexGrow:0},
+  languageChoice: {flexBasis: '46%', flexGrow: 1},
+  colorChoice: {flexBasis: '46%', flexGrow: 1, minHeight: 66, gap: 6},
+  swatches: {flexDirection: 'row', flexWrap: 'wrap', gap: 9},
+  swatchRow: {flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 6},
+  swatch: {flex: 1, flexDirection: 'row', overflow: 'hidden', borderRadius: 5, height: 12},
+  checkDot: {width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center'},
+  color: {flex: 1},
+  disabled: {opacity: 0.5},
+});

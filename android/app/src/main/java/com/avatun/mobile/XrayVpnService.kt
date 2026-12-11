@@ -1,0 +1,462 @@
+package com.avatun.mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.ConnectivityManager
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.text.BidiFormatter
+import android.text.TextDirectionHeuristics
+import libXray.DialerController
+import libXray.LibXray
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.NumberFormat
+import java.util.Locale
+import java.util.concurrent.Executors
+
+open class XrayVpnService : VpnService() {
+    protected open val probeOnly = false
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var state = "disconnected"
+    @Volatile private var revoked = false
+    @Volatile private var activeProfile: String? = null // only in the running service's memory
+    private var generation = 0L // main thread
+    private var cancelActiveProbe: (() -> Unit)? = null
+    private var tun: ParcelFileDescriptor? = null // owned by Android; Xray duplicates it
+    private companion object {
+        @Volatile private var activeProtector: XrayVpnService? = null
+        private var controllerRegistered = false
+        private val isolatedProtector = DialerController { fd ->
+            val owner = activeProtector
+            owner != null && !owner.revoked && fd in 0L..Int.MAX_VALUE.toLong() && owner.protect(fd.toInt())
+        }
+        private val protector = DialerController { fd ->
+            val owner = activeProtector
+            owner == null || (!owner.revoked && fd in 0L..Int.MAX_VALUE.toLong() && owner.protect(fd.toInt()))
+        }
+    }
+    private var dnsConfigured = false
+    private var foregroundStarted = false // main thread only
+    private var trafficTicker: Runnable? = null // main thread only
+    @Volatile private var homeRates: Bundle? = null
+    @Volatile private var trafficSession = ""
+    private var lastTrafficText: String? = null // main thread only
+    private var trafficBaseline: TrafficSample? = null // worker thread only
+
+    private data class TrafficSample(val atMs: Long, val up: Long, val down: Long)
+
+    private fun probeActive(reply: Messenger?, options: String?) {
+        val profile = activeProfile
+        if (state != "connected" || revoked || profile == null || options == null) {
+            send(reply, "E_XRAY_PROBE"); return
+        }
+        if (cancelActiveProbe != null) { send(reply, "E_XRAY_PROBE_BUSY"); return }
+        if (runCatching { XrayClientOptions.parse(options) }.isFailure) { send(reply, "E_XRAY_OPTIONS"); return }
+        val stamp = generation
+        var bound = false
+        var done = false
+        lateinit var connection: ServiceConnection
+        lateinit var timeout: Runnable
+        fun finish(error: String?, value: Int = -1) {
+            if (done) return
+            done = true
+            main.removeCallbacks(timeout)
+            cancelActiveProbe = null
+            if (bound) runCatching { unbindService(connection) }
+            if (error != null || value < 0 || state != "connected" || revoked || generation != stamp) {
+                send(reply, error ?: "E_XRAY_PROBE")
+            } else send(reply, delay = value)
+        }
+        timeout = Runnable { finish("E_XRAY_PROBE") }
+        val recipient = Messenger(Handler(Looper.getMainLooper()) { message ->
+            if (message.sendingUid == applicationInfo.uid) {
+                val data = message.data
+                finish(data.getString("error"), data.getInt("delay", -1))
+            }
+            true
+        })
+        connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (done) return
+                try {
+                    Messenger(binder).send(Message.obtain(null, XrayIpc.PROBE).apply {
+                        replyTo = recipient
+                        data = Bundle().apply {
+                            putString("profile", profile)
+                            putString("options", options)
+                        }
+                    })
+                } catch (_: Exception) { finish("E_XRAY_PROBE") }
+            }
+            override fun onServiceDisconnected(name: ComponentName) { finish("E_XRAY_PROBE") }
+            override fun onNullBinding(name: ComponentName) { finish("E_XRAY_PROBE") }
+            override fun onBindingDied(name: ComponentName) { finish("E_XRAY_PROBE") }
+        }
+        cancelActiveProbe = { finish("E_XRAY_PROBE") }
+        try {
+            bound = bindService(Intent(this, XrayProbeService::class.java).setAction(XrayIpc.PROBE_ACTION), connection, Context.BIND_AUTO_CREATE)
+            if (bound) main.postDelayed(timeout, 21_000L) else finish("E_XRAY_PROBE")
+        } catch (_: Exception) { finish("E_XRAY_PROBE") }
+    }
+
+    private val operations = Messenger(Handler(Looper.getMainLooper()) { message ->
+        if (message.sendingUid != applicationInfo.uid) return@Handler true
+        val replyTo = message.replyTo
+        if (probeOnly && message.what != XrayIpc.PROBE) return@Handler true
+        when (message.what) {
+            XrayIpc.PROBE_CONNECTED -> probeActive(replyTo, message.data.getString("options"))
+            XrayIpc.STATUS -> send(replyTo)
+            XrayIpc.RATES -> send(replyTo, metrics = homeRates?.takeIf { state == "connected" && !revoked && SystemClock.elapsedRealtime() - it.getLong("at") <= 5000 })
+            XrayIpc.START -> {
+                val profile = message.data.getString("profile")
+                val options = message.data.getString("options")
+                if (state == "connecting" || state == "connected") {
+                    send(replyTo, "E_BUSY")
+                } else {
+                    generation++
+                    state = "connecting"
+                    worker.execute {
+                        val error = open(profile, options)
+                        if (error != null) {
+                            close()
+                            state = "failed"
+                            main.post { if (state == "failed") stopSelf() }
+                        }
+                        send(replyTo, error)
+                    }
+                }
+            }
+            XrayIpc.PROBE, XrayIpc.PROBE_BATCH -> {
+                val single = message.what == XrayIpc.PROBE
+                val profiles: List<String?> = if (single) listOf(message.data.getString("profile"))
+                    else message.data.getStringArrayList("profiles") ?: emptyList()
+                val opts = message.data.getString("options")
+                if (state == "connected" || state == "connecting") send(replyTo, "E_XRAY_PROBE_BUSY")
+                else worker.execute {
+                    try {
+                        require(profiles.size in 1..5)
+                        if (probeOnly) {
+                            check(!revoked && prepare(this) == null)
+                            synchronized(XrayVpnService::class.java) {
+                                activeProtector = this
+                                if (!controllerRegistered) {
+                                    LibXray.registerDialerController(isolatedProtector)
+                                    controllerRegistered = true
+                                }
+                            }
+                        }
+                        val options = XrayClientOptions.parse(opts)
+                        val delays = IntArray(profiles.size) { -1 }
+                        val positions = mutableListOf<Int>()
+                        val configs = JSONArray()
+                        profiles.forEachIndexed { index, profile ->
+                            val outbound = runCatching { project(profile).put("tag", "test") }.getOrNull()
+                            if (outbound != null) {
+                                positions.add(index)
+                                val core = JSONObject().put("outbounds", JSONArray().put(outbound))
+                                configs.put(JSONObject().put("xrayJson", core.toString()).put("outboundTag", "test"))
+                            }
+                        }
+                        if (configs.length() > 0) {
+                            val response = invoke("pingBatch", JSONObject().put("configs", configs)
+                                .put("url", options.probeUrl).put("timeout", options.probeTimeout)
+                                .put("method", options.probeMethod).put("mode", options.probeMode))
+                            val results = response.getJSONObject("data").getJSONArray("results")
+                            check(results.length() == positions.size)
+                            positions.forEachIndexed { i, index ->
+                                val result = results.getJSONObject(i)
+                                if (result.optBoolean("success")) delays[index] = result.optInt("delay", -1)
+                            }
+                        }
+                        if (single) {
+                            if (delays[0] < 0) send(replyTo, "E_XRAY_PROBE") else send(replyTo, delay = delays[0])
+                        } else send(replyTo, delays = delays)
+                    } catch (_: Exception) { send(replyTo, "E_XRAY_PROBE") }
+                    catch (_: LinkageError) { send(replyTo, "E_XRAY_PROBE") }
+                    finally {
+                        if (probeOnly) synchronized(XrayVpnService::class.java) {
+                            if (activeProtector === this) activeProtector = null
+                        }
+                    }
+                }
+            }
+            XrayIpc.STOP -> {
+                generation++
+                activeProfile = null
+                cancelActiveProbe?.invoke()
+                stopTrafficUpdates()
+                worker.execute {
+                    close()
+                    state = "disconnected"
+                    send(replyTo)
+                    main.post { if (state == "disconnected") stopSelf() }
+                }
+            }
+        }
+        true
+    })
+
+    override fun onBind(intent: Intent?): IBinder? =
+        if (probeOnly) operations.binder.takeIf { intent?.action == XrayIpc.PROBE_ACTION }
+        else if (intent?.action == XrayIpc.ACTION) operations.binder else super.onBind(intent)
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (probeOnly || intent?.action != XrayIpc.ACTION) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        startForeground(28174, notification())
+        foregroundStarted = true
+        lastTrafficText = null
+        homeRates = null
+        if (state == "connected") startTrafficUpdates()
+        main.postDelayed({
+            if (state == "disconnected" || state == "failed") stopSelf(startId)
+        }, 12000)
+        return START_NOT_STICKY
+    }
+
+    private fun notification(text: String = AvaAppLanguage.read(this).connecting): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel("ava_xray", "avaTUN VPN", NotificationManager.IMPORTANCE_LOW))
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "ava_xray") else Notification.Builder(this)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return builder.setSmallIcon(R.drawable.ic_notice_xray)
+            .setContentTitle("avaclient · Xray")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setOnlyAlertOnce(true).setShowWhen(false)
+            .setContentIntent(open).setOngoing(true).build()
+    }
+
+    private fun startTrafficUpdates() {
+        if (!foregroundStarted || revoked || state != "connected" || trafficTicker != null) return
+        trafficSession = java.util.UUID.randomUUID().toString()
+        val ticker = object : Runnable {
+            override fun run() {
+                if (trafficTicker !== this || revoked || state != "connected") return
+                worker.execute {
+                    val text = trafficText()
+                    main.post {
+                        if (trafficTicker === this && foregroundStarted && !revoked && state == "connected") {
+                            if (lastTrafficText != text) {
+                                runCatching { getSystemService(NotificationManager::class.java).notify(28174, notification(text)) }
+                                lastTrafficText = text
+                            }
+                            main.postDelayed(this, 2000L)
+                        }
+                    }
+                }
+            }
+        }
+        trafficTicker = ticker
+        main.post(ticker)
+    }
+
+    private fun stopTrafficUpdates() {
+        trafficTicker?.let(main::removeCallbacks)
+        trafficTicker = null
+        lastTrafficText = null
+        homeRates = null
+    }
+
+    private fun trafficText(): String {
+        val strings = AvaAppLanguage.read(this)
+        val sample = try {
+            val data = invoke("getVpnTraffic").getJSONObject("data")
+            val up = data.getLong("uplinkBytes")
+            val down = data.getLong("downlinkBytes")
+            check(up >= 0L && down >= 0L)
+            TrafficSample(SystemClock.elapsedRealtime(), up, down)
+        } catch (_: Exception) {
+            trafficBaseline = null
+            homeRates = null
+            return strings.unavailable
+        } catch (_: LinkageError) {
+            trafficBaseline = null
+            homeRates = null
+            return strings.unavailable
+        }
+        val previous = trafficBaseline
+        trafficBaseline = sample
+        if (previous == null || sample.atMs <= previous.atMs || sample.up < previous.up || sample.down < previous.down) {
+            homeRates = null
+            return strings.measuring
+        }
+        val elapsedSeconds = (sample.atMs - previous.atMs) / 1000.0
+        val down = (sample.down - previous.down) / elapsedSeconds
+        val up = (sample.up - previous.up) / elapsedSeconds
+        homeRates = Bundle().apply {
+            putDouble("up", up)
+            putDouble("down", down)
+            putLong("at", sample.atMs)
+            putString("session", trafficSession)
+        }
+        val downRate = formattedRate(down, strings.rtl)
+        val upRate = formattedRate(up, strings.rtl)
+        return "↓ ${strings.download} $downRate  ·  ↑ ${strings.upload} $upRate"
+    }
+
+    private fun formattedRate(bytesPerSecond: Double, rtl: Boolean): String {
+        val units = arrayOf("B/s", "KB/s", "MB/s", "GB/s")
+        var cursor = bytesPerSecond
+        var unit = 0
+        while (cursor >= 1000.0 && unit < units.lastIndex) {
+            cursor /= 1000.0
+            unit++
+        }
+        val number = NumberFormat.getNumberInstance(Locale.US).apply {
+            isGroupingUsed = false
+            maximumFractionDigits = if (unit == 0) 0 else 1
+        }.format(cursor)
+        return BidiFormatter.getInstance(rtl).unicodeWrap("$number " + units[unit], TextDirectionHeuristics.LTR)
+    }
+
+    private fun send(recipient: Messenger?, error: String? = null, delay: Int = -1, delays: IntArray? = null, metrics: Bundle? = null) {
+        runCatching {
+            recipient?.send(Message.obtain().apply {
+                data = Bundle().apply {
+                    putString("state", state)
+                    putInt("delay", delay)
+                    if (delays != null) putIntArray("delays", delays)
+                    if (metrics != null) putBundle("metrics", metrics)
+                    if (error != null) putString("error", error)
+                }
+            })
+        }
+    }
+
+    private fun invoke(method: String, payload: JSONObject = JSONObject()): JSONObject {
+        val response = JSONObject(LibXray.invoke(JSONObject()
+            .put("apiVersion", 3).put("method", method).put("payload", payload).toString()))
+        check(response.optBoolean("success"))
+        return response
+    }
+
+    private class ProfileException(val code: String) : Exception()
+
+    private fun project(profile: String?): JSONObject {
+        require(profile != null && profile.length in 10..XrayIpc.MAX_CONFIG)
+        if (profile.startsWith(XraySubscription.JSON_PREFIX)) {
+            return XraySubscription.checkedOutbound(JSONObject(profile.removePrefix(XraySubscription.JSON_PREFIX)))
+        }
+        if (!XraySubscription.isShareLink(profile)) throw ProfileException("E_XRAY_LINK")
+        val text = if (profile.startsWith("socks5://")) "socks://" + profile.removePrefix("socks5://") else profile
+        val outbound = try {
+            val data = invoke("convertShareLinksToXrayJson", JSONObject().put("text", text)).getJSONObject("data")
+            data.getJSONArray("outbounds").also { check(it.length() == 1) }.getJSONObject(0)
+        } catch (_: Exception) { throw ProfileException("E_XRAY_LINK") }
+        return try { XraySubscription.checkedOutbound(outbound) }
+            catch (_: Exception) { throw ProfileException("E_XRAY_SETTINGS") }
+    }
+
+    private fun open(profile: String?, opts: String?): String? {
+        val outbound = try { project(profile) } catch (e: ProfileException) { return e.code }
+        catch (_: Exception) { return "E_XRAY_PROFILE" }
+        catch (_: LinkageError) { return "E_NOT_SUPPORTED" }
+        val options = try { XrayClientOptions.parse(opts) } catch (_: Exception) { return "E_XRAY_OPTIONS" }
+        return try {
+            if (revoked || prepare(this) != null) return "E_XRAY_CONSENT"
+            try { options.localProxy?.checkPorts() }
+            catch (_: java.net.BindException) { return "E_XRAY_PROXY_PORT" }
+            val conn = getSystemService(ConnectivityManager::class.java)
+            val underlying = conn.activeNetwork
+            val dns = underlying?.let { conn.getLinkProperties(it)?.dnsServers }
+                ?.firstOrNull { it.address.size == 4 }?.hostAddress
+            synchronized(XrayVpnService::class.java) {
+                check(activeProtector == null || activeProtector === this)
+                activeProtector = this
+                if (!controllerRegistered) {
+                    LibXray.registerDialerController(protector)
+                    controllerRegistered = true
+                }
+            }
+            if (dns != null) {
+                LibXray.setDNS(protector, "$dns:53")
+                dnsConfigured = true
+            }
+            val device = try { options.apply(Builder().setSession("avaTUN Xray")).establish() }
+                catch (_: android.content.pm.PackageManager.NameNotFoundException) { return "E_XRAY_OPTIONS" }
+            if (device == null) return "E_XRAY_CONSENT"
+            tun = device
+            val inbound = JSONObject().put("protocol", "tun").put("tag", "vpn")
+                .put("settings", JSONObject().put("name", "avaXray").put("mtu", options.mtu))
+            if (options.routing.enabled) inbound.put("sniffing", options.routing.sniffing())
+            val outbounds = JSONArray().put(outbound.put("tag", "proxy"))
+            val inbounds = JSONArray().put(inbound)
+            options.localProxy?.appendTo(inbounds)
+            val core = JSONObject()
+                .put("env", JSONObject().put("xray.tun.fd", device.fd.toString()))
+                .put("log", JSONObject().put("loglevel", "none").put("access", "none").put("error", "none"))
+                .put("inbounds", inbounds).put("outbounds", outbounds)
+                .put("stats", JSONObject())
+                .put("policy", JSONObject().put("system", JSONObject()
+                    .put("statsInboundUplink", true).put("statsInboundDownlink", true)))
+            options.routing.apply(core, outbounds)
+            invoke("runXray", JSONObject().put("xrayJson", core.toString()))
+            check(!revoked)
+            activeProfile = profile
+            state = "connected" // Android TUN and local core running; not a remote connectivity test.
+            main.post { startTrafficUpdates() }
+            null
+        } catch (_: Exception) { "E_XRAY_RUNTIME" }
+        catch (_: LinkageError) { "E_NOT_SUPPORTED" }
+    }
+
+    private fun close() {
+        activeProfile = null
+        trafficBaseline = null
+        if (tun != null) runCatching { invoke("stopXray") }
+        tun?.let { runCatching { it.close() } }
+        tun = null
+        if (dnsConfigured) runCatching { LibXray.resetDNS() }
+        dnsConfigured = false
+        synchronized(XrayVpnService::class.java) {
+            if (activeProtector === this) activeProtector = null
+        }
+    }
+
+    override fun onRevoke() {
+        revoked = true
+        main.post { generation++; cancelActiveProbe?.invoke(); stopTrafficUpdates() }
+        worker.execute {
+            close()
+            state = "disconnected"
+            main.post { stopSelf() }
+        }
+    }
+
+    override fun onDestroy() {
+        revoked = true
+        foregroundStarted = false
+        generation++
+        cancelActiveProbe?.invoke()
+        stopTrafficUpdates()
+        worker.execute { close() }
+        worker.shutdown()
+        super.onDestroy()
+    }
+}
+
+/** Separate native core for latency tests while the main VPN session stays connected. */
+class XrayProbeService : XrayVpnService() {
+    override val probeOnly = true
+}

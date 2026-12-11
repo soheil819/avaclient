@@ -1,0 +1,85 @@
+--- a/ssh/channel.go
++++ b/ssh/channel.go
+@@ -258,6 +258,29 @@
+ 	if ch.sentEOF {
+ 		return 0, io.EOF
+ 	}
++	if ch.chanType == "tun@openssh.com" {
++		if extendedCode != 0 || len(data) < 4 || len(data) > 65539 {
++			return 0, errors.New("ssh: invalid tunnel datagram")
++		}
++		// OpenSSH datagram channels charge the SSH string's length word
++		// to both the window capacity and maximum packet size.
++		winLen := uint32(len(data)) + 4
++		if winLen > ch.maxRemotePayload {
++			return 0, errors.New("ssh: tunnel datagram exceeds peer packet limit")
++		}
++		if err := ch.remoteWin.reserveExact(winLen); err != nil {
++			return 0, err
++		}
++		packet := make([]byte, 9+len(data))
++		packet[0] = msgChannelData
++		binary.BigEndian.PutUint32(packet[1:], ch.remoteId)
++		binary.BigEndian.PutUint32(packet[5:], uint32(len(data)))
++		copy(packet[9:], data)
++		if err := ch.writePacket(packet); err != nil {
++			return 0, err
++		}
++		return len(data), nil
++	}
+ 	// 1 byte message type, 4 bytes remoteId, 4 bytes data length
+ 	opCode := byte(msgChannelData)
+ 	headerLength := uint32(9)
+@@ -338,6 +361,13 @@
+ 		return errors.New("ssh: wrong packet length")
+ 	}
+ 
++	tunDatagram := ch.chanType == "tun@openssh.com"
++	if tunDatagram {
++		if isExtendedData || length < 4 || length > ch.maxIncomingPayload-4 {
++			return errors.New("ssh: invalid incoming tunnel datagram")
++		}
++		length += 4 // consumed from input together with a locally inserted prefix
++	}
+ 	ch.windowMu.Lock()
+ 	if ch.myWindow < length {
+ 		ch.windowMu.Unlock()
+@@ -362,6 +392,11 @@
+ 		if err := ch.adjustWindow(length); err != nil && err != io.EOF {
+ 			return err
+ 		}
++	} else if tunDatagram {
++		framed := make([]byte, length)
++		binary.BigEndian.PutUint32(framed, length-4)
++		copy(framed[4:], data)
++		ch.pending.write(framed)
+ 	} else {
+ 		ch.pending.write(data)
+ 	}
+--- a/ssh/common.go
++++ b/ssh/common.go
+@@ -731,6 +731,24 @@
+ 	return win, err
+ }
+ 
++// reserveExact waits for a complete datagram. An ordinary SSH write is a
++// stream and can emit a partial message, which would corrupt an OpenSSH TUN.
++func (w *window) reserveExact(win uint32) error {
++	w.L.Lock()
++	defer w.L.Unlock()
++	w.writeWaiters++
++	defer func() { w.writeWaiters-- }()
++	w.Broadcast()
++	for w.win < win && !w.closed {
++		w.Wait()
++	}
++	if w.closed {
++		return io.EOF
++	}
++	w.win -= win
++	return nil
++}
++
+ // waitWriterBlocked waits until some goroutine is blocked for further
+ // writes. It is used in tests only.
+ func (w *window) waitWriterBlocked() {
