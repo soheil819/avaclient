@@ -39,6 +39,7 @@ class MainApplication : Application(), ReactApplication {
               add(SstpPackage())
               add(SshVpnPackage())
               add(MmdSshPackage())
+              add(AvaLocalProxyPackage())
               if (BuildConfig.AVA_DIRECT_UPDATES) add(AvaUpdatePackage())
             }
 

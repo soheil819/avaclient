@@ -70,6 +70,7 @@ const initialStates=Object.fromEntries(runtimeEngineIds.map(id=>[id,'unknown']))
 const initialCaps=Object.fromEntries(runtimeEngineIds.map(id=>[id,false])) as Record<RuntimeEngine,boolean>;
 const native = {
   ...extraNative,
+  localProxy: NativeModules.AvaLocalProxy as undefined|{start(socks:number,http:number):Promise<boolean>;stop():Promise<boolean>},
   mmdssh:NativeModules.AvaMmdSsh as undefined|{capability():Promise<boolean>;discoverFingerprint(host:string,port:number):Promise<string>;
     connect(host:string,port:number,username:string,password:string,fingerprint:string):Promise<boolean>;
     status():Promise<Phase>;disconnect():Promise<boolean>;rates():Promise<Rate|null>},
@@ -307,7 +308,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
   const [storedAccount,setStoredAccount]=useState<{id:string;url:string;label:string}|null>(null);
   useEffect(()=>{if(!visible||screen!=='subscriptions')setStoredAccount(null);},[visible,screen]);
   useEffect(()=>{if(!visible||screen!=='add')setQuickInput('');},[visible,screen]);
-  const {options} = useXraySettings();
+  const {options,localProxy,appTrafficReady} = useXraySettings();
   const [sort, setSort] = useState<'original' | 'name' | 'delay'>('original');
   const [refetchUrl, setRefetchUrl] = useState('');
   const [usage,setUsage]=useState<{url:string;value:string}|null>(null);
@@ -459,6 +460,14 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     } finally {await refreshDns();lock.current=false;setPending(false);}
   };
   const activeEngine = runtimeEngineIds.find(id => states[id] === 'connected' || states[id] === 'connecting' || states[id] === 'reconnecting');
+  useEffect(()=>{
+    if(checking)return;
+    if(activeEngine&&activeEngine!=='xray'&&localProxy.enabled){
+      void native.localProxy?.start(localProxy.socks,localProxy.http).catch(()=>setError(tr("VPN وصل شد، ولی شروع پروکسی محلی ناموفق بود. پورت‌ها را بررسی کن.","VPN connected, but the local proxy could not start. Check its ports.")));
+    }else{
+      void native.localProxy?.stop().catch(()=>undefined);
+    }
+  },[checking,activeEngine,localProxy.enabled,localProxy.socks,localProxy.http]);
   const refreshActiveLatency = async () => {
     const bridge = native.xray;
     const opts = options();
@@ -776,6 +785,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     const rowTap = entry !== undefined && engine === 'xray' && source === 'subscription';
     const switchXray = rowTap && activeEngine === 'xray' && states.xray === 'connected';
     if (lock.current || dnsLive || savedBusy || probeBulk.running || (activeEngine || recentlySubmitted.current) && !switchXray || !cap[engine]) return;
+    if(engine==='xray'&&!appTrafficReady){setError(tr("تنظیمات هنوز در حال بارگذاری‌اند. یک لحظه صبر کن.","Settings are still loading. Please wait a moment."));return;}
     if (switchXray && connectedEntry === entry) return;
     if (engine === 'wireguard' && (!wireGuardConfig?.trim() || wireGuardConfig.length > 262144)) { setError(tr("کانفیگ WireGuard معتبر نیست.")); return; }
     const xrayInput = source === 'subscription' ? (rowTap ? rows[entry!]?.profile : selectedProfile) : profile.trim();

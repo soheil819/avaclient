@@ -11,11 +11,33 @@ type AppChoice = {id: string; name: string};
 const pageSize = 40;
 const appBridge = NativeModules.AvaXray as {listApps(): Promise<AppChoice[]>; appIcons(ids: string[]): Promise<Record<string, string>>} | undefined;
 type AppMode = 'all' | 'include' | 'exclude';
+type AppTrafficPrefs = {appMode:AppMode;packages:Record<AppMode,string[]>};
 type LocalProxyPrefs = {enabled:boolean;socks:number;http:number};
 const localProxyKey='avatun.xrayLocalProxy.v1';
+const appTrafficKey='avatun.appTraffic.v1';
 const initialLocalProxy:LocalProxyPrefs={enabled:false,socks:10808,http:10809};
+const initialAppTraffic:AppTrafficPrefs={appMode:'all',packages:{all:[],include:[],exclude:[]}};
+const localProxyNative=NativeModules.AvaLocalProxy as undefined|{
+  savePrefs(enabled:boolean,socks:number,http:number):Promise<boolean>;
+  start(socks:number,http:number):Promise<boolean>;
+  stop():Promise<boolean>;
+};
 const validPorts=(v:LocalProxyPrefs)=>typeof v.enabled==='boolean'&&Number.isInteger(v.socks)&&Number.isInteger(v.http)&&
   v.socks>=1024&&v.socks<=65535&&v.http>=1024&&v.http<=65535&&v.socks!==v.http;
+function parseAppTrafficPrefs(raw:string):AppTrafficPrefs|null{
+  try{
+    const value=JSON.parse(raw) as Partial<AppTrafficPrefs>;
+    if(!value||!['all','include','exclude'].includes(value.appMode||''))return null;
+    const packages=value.packages as Partial<Record<AppMode,string[]>>|undefined;
+    const parsed:AppTrafficPrefs={appMode:value.appMode as AppMode,packages:{all:[],include:[],exclude:[]}};
+    for(const mode of ['all','include','exclude'] as const){
+      const items=packages?.[mode];
+      if(items!==undefined&&(!Array.isArray(items)||!items.every(item=>typeof item==='string'&&item.length<=160)))return null;
+      parsed.packages[mode]=[...new Set(items??[])];
+    }
+    return parsed;
+  }catch{return null;}
+}
 
 function useNewXraySettings() {
   const [localProxy,updateLocalProxy]=useState(initialLocalProxy);
@@ -25,7 +47,10 @@ function useNewXraySettings() {
     void AsyncStorage.getItem(localProxyKey).then(raw=>{
       if(!raw||!mounted||proxyEdited.current)return;
       const parsed=JSON.parse(raw) as LocalProxyPrefs;
-      if(parsed&&validPorts(parsed))updateLocalProxy(parsed);
+      if(parsed&&validPorts(parsed)){
+        updateLocalProxy(parsed);
+        void localProxyNative?.savePrefs(parsed.enabled,parsed.socks,parsed.http).catch(()=>undefined);
+      }
     }).catch(()=>undefined);
     return()=>{mounted=false;};
   },[]);
@@ -33,6 +58,7 @@ function useNewXraySettings() {
     if(!validPorts(next))throw new Error('Invalid local proxy ports');
     proxyEdited.current=true;
     await AsyncStorage.setItem(localProxyKey,JSON.stringify(next));
+    await localProxyNative?.savePrefs(next.enabled,next.socks,next.http);
     updateLocalProxy(next);
   };
   const [mtu, setMtu] = useState('1400');
@@ -42,19 +68,57 @@ function useNewXraySettings() {
   const [probeTimeout, setProbeTimeout] = useState('7');
   const [probeMethod, setProbeMethod] = useState<'GET' | 'HEAD'>('GET');
   const [probeMode, setProbeMode] = useState<'keepalive' | 'double' | 'single'>('keepalive');
-  const [appMode, setAppMode] = useState<AppMode>('all');
-  const [packages, setPackages] = useState<Record<AppMode, string[]>>({all: [], include: [], exclude: []});
+  const [appTraffic,setAppTraffic]=useState(initialAppTraffic);
+  const [appTrafficReady,setAppTrafficReady]=useState(false);
+  const appTrafficRef=useRef(initialAppTraffic);
+  const appTrafficTouched=useRef(false);
+  const appTrafficReadyRef=useRef(false);
+  const appTrafficWrites=useRef<Promise<void>>(Promise.resolve());
+  const appMode=appTraffic.appMode;
+  const packages=appTraffic.packages;
+  useEffect(()=>{
+    let active=true;
+    void AsyncStorage.getItem(appTrafficKey).then(raw=>{
+      if(!active||!raw||appTrafficTouched.current)return;
+      const stored=parseAppTrafficPrefs(raw);
+      if(stored){appTrafficRef.current=stored;setAppTraffic(stored);}
+    }).catch(()=>undefined).finally(()=>{
+      if(!active)return;
+      appTrafficReadyRef.current=true;
+      setAppTrafficReady(true);
+      if(appTrafficTouched.current){
+        const latest=appTrafficRef.current;
+        appTrafficWrites.current=appTrafficWrites.current.catch(()=>undefined).then(()=>AsyncStorage.setItem(appTrafficKey,JSON.stringify(latest)));
+      }
+    });
+    return()=>{active=false;};
+  },[]);
+  const updateAppTraffic=(next:AppTrafficPrefs)=>{
+    appTrafficTouched.current=true;
+    appTrafficRef.current=next;
+    setAppTraffic(next);
+    if(appTrafficReadyRef.current){
+      appTrafficWrites.current=appTrafficWrites.current.catch(()=>undefined).then(()=>AsyncStorage.setItem(appTrafficKey,JSON.stringify(next)));
+    }
+  };
+  const setAppMode=(mode:AppMode)=>updateAppTraffic({...appTrafficRef.current,appMode:mode});
+  const setPackages:React.Dispatch<React.SetStateAction<Record<AppMode,string[]>>>=action=>{
+    const current=appTrafficRef.current.packages;
+    const next=typeof action==='function'?action(current):action;
+    updateAppTraffic({...appTrafficRef.current,packages:next});
+  };
   const [routeDirect, setRouteDirect] = useState('');
   const [routeProxy, setRouteProxy] = useState('');
   const [routeBlocked, setRouteBlocked] = useState('');
   const [routeOrder, setRouteOrder] = useState<'block-first' | 'proxy-first'>('block-first');
   const [domainStrategy, setDomainStrategy] = useState<'AsIs' | 'IPIfNonMatch' | 'IPOnDemand'>('AsIs');
   const options = () => {
+    if(!appTrafficReadyRef.current)return null;
     const m = Number(mtu), timeout = Number(probeTimeout);
     if (!Number.isInteger(m) || m < 1280 || m > 1500 || !Number.isInteger(timeout) || timeout < 5 || timeout > 15) return null;
     return JSON.stringify({mtu: m, dns, ipv6, appMode, packages: packages[appMode], probeUrl, probeTimeout: timeout, probeMethod, probeMode, localProxy: localProxy.enabled ? {socks:localProxy.socks,http:localProxy.http} : null, routeOrder, domainStrategy, route_direct: routeDirect, route_proxy: routeProxy, route_blocked: routeBlocked});
   };
-  return {localProxy,setLocalProxy,mtu, setMtu, dns, setDns, ipv6, setIpv6, probeUrl, setProbeUrl, probeTimeout, setProbeTimeout, probeMethod, setProbeMethod, probeMode, setProbeMode, appMode, setAppMode, packages, setPackages, routeDirect, setRouteDirect, routeProxy, setRouteProxy, routeBlocked, setRouteBlocked, routeOrder, setRouteOrder, domainStrategy, setDomainStrategy, options};
+  return {localProxy,setLocalProxy,mtu, setMtu, dns, setDns, ipv6, setIpv6, probeUrl, setProbeUrl, probeTimeout, setProbeTimeout, probeMethod, setProbeMethod, probeMode, setProbeMode, appMode, setAppMode, packages, setPackages, appTrafficReady, routeDirect, setRouteDirect, routeProxy, setRouteProxy, routeBlocked, setRouteBlocked, routeOrder, setRouteOrder, domainStrategy, setDomainStrategy, options};
 }
 
 const Context = React.createContext<ReturnType<typeof useNewXraySettings> | null>(null);
@@ -128,7 +192,7 @@ export function XraySettingsPanel({layoutTheme, colorScheme, language='fa'}: {la
 export function XrayAppTrafficPanel({layoutTheme, colorScheme, language='fa'}: {layoutTheme: LayoutTheme; colorScheme?: ColorScheme; language?:AppLanguage}) {
   const t = (fa:ComponentLabel) => componentText(language,fa);
   const rtl = isRtlLanguage(language);
-  const {appMode,setAppMode,packages,setPackages}=useXraySettings();
+  const {appMode,setAppMode,packages,setPackages,appTrafficReady}=useXraySettings();
   const [apps,setApps]=useState<AppChoice[]>([]);
   const [loadingApps,setLoadingApps]=useState(false);
   const [appFilter,setAppFilter]=useState('');
@@ -171,6 +235,7 @@ export function XrayAppTrafficPanel({layoutTheme, colorScheme, language='fa'}: {
     const run=setTimeout(()=>{void appBridge.appIcons(visibleApps.map(a=>a.id)).then(result=>{if(active)setAppIcons(result);}).catch(()=>undefined);},100);
     return()=>{active=false;clearTimeout(run);};
   },[appMode,visibleApps]);
+  if(!appTrafficReady)return <View style={[xrayStyles.card,{backgroundColor:p.panel,borderRadius:p.surfaceRadius,borderColor:p.line,alignItems:'center'}]}><ActivityIndicator color={p.accent}/></View>;
   const control=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" onPress={onPress}
     style={({pressed})=>[xrayStyles.engine,{borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:pressed?p.raised:p.panelAlt}]}>
     <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={[xrayStyles.engineLabel,{color:p.ink}]}>{label}</ControlLabel>

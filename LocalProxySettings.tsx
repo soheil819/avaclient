@@ -42,7 +42,7 @@ export default function LocalProxySettings({layoutTheme,colorScheme,language='fa
     setSaving(true);setNotice(null);
     try{
       await setLocalProxy(s && h && s!==h ? {enabled,socks:s,http:h} : {...localProxy,enabled});
-      setNotice({text:t("ذخیره شد. از اتصال بعدی Xray اعمال می‌شه.")});
+      setNotice({text:t("ذخیره شد. از اتصال بعدی اعمال می‌شه.")});
     }catch{setNotice({error:true,text:t("تنظیمات ذخیره نشد. دوباره امتحان کن.")});}
     finally{setSaving(false);}
   };
@@ -60,7 +60,7 @@ export default function LocalProxySettings({layoutTheme,colorScheme,language='fa
       </View>
     </Pressable>
     {expanded&&<>
-      <Text style={[styles.note,textDirection,{color:palette.muted}]}>{t("فقط هنگام اتصال Xray و فقط برای برنامه‌های همین گوشی در دسترسه. برای اعمال تغییرات، یک بار قطع و دوباره وصل کن.")}</Text>
+      <Text style={[styles.note,textDirection,{color:palette.muted}]}>{t("فقط هنگام اتصال VPN و برای برنامه‌های همین گوشی در دسترسه. برای اعمال تغییرات، یک بار قطع و دوباره وصل کن.")}</Text>
       <Pressable accessibilityRole="switch" accessibilityLabel={t("فعال‌سازی پروکسی محلی")} accessibilityState={{checked:enabled,disabled:saving}}
         disabled={saving} onPress={()=>{setEnabled(!enabled);setNotice(null);}} style={({pressed})=>[styles.header,rowDirection,control,enabled&&{backgroundColor:palette.accentSoft,borderColor:palette.accent},pressed&&!saving&&styles.pressed]}>
         <Text style={[styles.title,textDirection,{color:palette.ink}]}>{t("فعال‌سازی")}</Text><Text style={{color:enabled?palette.accent:palette.muted,fontWeight:'700'}}>{enabled?t("روشن"):t("خاموش")}</Text>
