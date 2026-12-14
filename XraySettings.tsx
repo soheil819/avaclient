@@ -9,7 +9,7 @@ import { getLayoutTokens, type ColorScheme, type LayoutTheme } from './AvaTheme'
 
 type AppChoice = {id: string; name: string};
 const pageSize = 40;
-const appBridge = NativeModules.AvaXray as {listApps(): Promise<AppChoice[]>; appIcons(ids: string[]): Promise<Record<string, string>>} | undefined;
+const appBridge = NativeModules.AvaXray as {listApps(): Promise<AppChoice[]>; appIcons(ids: string[]): Promise<Record<string, string>>; saveAppTraffic?(mode:AppMode,packages:string[]):Promise<boolean>} | undefined;
 type AppMode = 'all' | 'include' | 'exclude';
 type AppTrafficPrefs = {appMode:AppMode;packages:Record<AppMode,string[]>};
 type LocalProxyPrefs = {enabled:boolean;socks:number;http:number};
@@ -74,6 +74,14 @@ function useNewXraySettings() {
   const appTrafficTouched=useRef(false);
   const appTrafficReadyRef=useRef(false);
   const appTrafficWrites=useRef<Promise<void>>(Promise.resolve());
+  const persistAppTraffic=(value:AppTrafficPrefs)=>{
+    const write=appTrafficWrites.current.catch(()=>undefined).then(async()=>{
+      await AsyncStorage.setItem(appTrafficKey,JSON.stringify(value));
+      if(appBridge?.saveAppTraffic)await appBridge.saveAppTraffic(value.appMode,value.packages[value.appMode]);
+    });
+    appTrafficWrites.current=write;
+    void write.catch(()=>undefined);
+  };
   const appMode=appTraffic.appMode;
   const packages=appTraffic.packages;
   useEffect(()=>{
@@ -86,10 +94,7 @@ function useNewXraySettings() {
       if(!active)return;
       appTrafficReadyRef.current=true;
       setAppTrafficReady(true);
-      if(appTrafficTouched.current){
-        const latest=appTrafficRef.current;
-        appTrafficWrites.current=appTrafficWrites.current.catch(()=>undefined).then(()=>AsyncStorage.setItem(appTrafficKey,JSON.stringify(latest)));
-      }
+      persistAppTraffic(appTrafficRef.current);
     });
     return()=>{active=false;};
   },[]);
@@ -97,9 +102,7 @@ function useNewXraySettings() {
     appTrafficTouched.current=true;
     appTrafficRef.current=next;
     setAppTraffic(next);
-    if(appTrafficReadyRef.current){
-      appTrafficWrites.current=appTrafficWrites.current.catch(()=>undefined).then(()=>AsyncStorage.setItem(appTrafficKey,JSON.stringify(next)));
-    }
+    if(appTrafficReadyRef.current)persistAppTraffic(next);
   };
   const setAppMode=(mode:AppMode)=>updateAppTraffic({...appTrafficRef.current,appMode:mode});
   const setPackages:React.Dispatch<React.SetStateAction<Record<AppMode,string[]>>>=action=>{
@@ -118,7 +121,7 @@ function useNewXraySettings() {
     if (!Number.isInteger(m) || m < 1280 || m > 1500 || !Number.isInteger(timeout) || timeout < 5 || timeout > 15) return null;
     return JSON.stringify({mtu: m, dns, ipv6, appMode, packages: packages[appMode], probeUrl, probeTimeout: timeout, probeMethod, probeMode, localProxy: localProxy.enabled ? {socks:localProxy.socks,http:localProxy.http} : null, routeOrder, domainStrategy, route_direct: routeDirect, route_proxy: routeProxy, route_blocked: routeBlocked});
   };
-  return {localProxy,setLocalProxy,mtu, setMtu, dns, setDns, ipv6, setIpv6, probeUrl, setProbeUrl, probeTimeout, setProbeTimeout, probeMethod, setProbeMethod, probeMode, setProbeMode, appMode, setAppMode, packages, setPackages, appTrafficReady, routeDirect, setRouteDirect, routeProxy, setRouteProxy, routeBlocked, setRouteBlocked, routeOrder, setRouteOrder, domainStrategy, setDomainStrategy, options};
+  return {localProxy,setLocalProxy,mtu, setMtu, dns, setDns, ipv6, setIpv6, probeUrl, setProbeUrl, probeTimeout, setProbeTimeout, probeMethod, setProbeMethod, probeMode, setProbeMode, appMode, setAppMode, packages, setPackages, appTrafficReady, flushAppTraffic:()=>appTrafficWrites.current, routeDirect, setRouteDirect, routeProxy, setRouteProxy, routeBlocked, setRouteBlocked, routeOrder, setRouteOrder, domainStrategy, setDomainStrategy, options};
 }
 
 const Context = React.createContext<ReturnType<typeof useNewXraySettings> | null>(null);

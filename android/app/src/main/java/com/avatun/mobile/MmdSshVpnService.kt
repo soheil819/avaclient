@@ -218,6 +218,7 @@ class MmdSshVpnService : VpnService() {
                 .addAddress("fd93:b042:79dd::1", 126).addRoute("::", 0)
                 // No DNS exception: these requests traverse SOCKS/UDPGW like any other UDP.
                 .addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
+            AppTrafficPolicy.apply(this, builder)
             val device = builder.establish() ?: return "E_MMD_SSH_CONSENT"
             tun = device
             val inbound = JSONObject().put("protocol", "tun").put("tag", "vpn")

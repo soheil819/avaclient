@@ -218,6 +218,7 @@ class OpenVpnVpnService : VpnService() {
         val b = builder ?: return -1
         builder = null
         return try {
+            AppTrafficPolicy.apply(this, b)
             val fd = b.establish() ?: return -1
             if (cancelled) { fd.close(); -1 }
             else fd.detachFd()

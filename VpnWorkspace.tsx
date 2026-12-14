@@ -308,7 +308,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
   const [storedAccount,setStoredAccount]=useState<{id:string;url:string;label:string}|null>(null);
   useEffect(()=>{if(!visible||screen!=='subscriptions')setStoredAccount(null);},[visible,screen]);
   useEffect(()=>{if(!visible||screen!=='add')setQuickInput('');},[visible,screen]);
-  const {options,localProxy,appTrafficReady} = useXraySettings();
+  const {options,localProxy,appTrafficReady,flushAppTraffic} = useXraySettings();
   const [sort, setSort] = useState<'original' | 'name' | 'delay'>('original');
   const [refetchUrl, setRefetchUrl] = useState('');
   const [usage,setUsage]=useState<{url:string;value:string}|null>(null);
@@ -785,7 +785,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     const rowTap = entry !== undefined && engine === 'xray' && source === 'subscription';
     const switchXray = rowTap && activeEngine === 'xray' && states.xray === 'connected';
     if (lock.current || dnsLive || savedBusy || probeBulk.running || (activeEngine || recentlySubmitted.current) && !switchXray || !cap[engine]) return;
-    if(engine==='xray'&&!appTrafficReady){setError(tr("تنظیمات هنوز در حال بارگذاری‌اند. یک لحظه صبر کن.","Settings are still loading. Please wait a moment."));return;}
+    if(!appTrafficReady){setError(tr("تنظیمات هنوز در حال بارگذاری‌اند. یک لحظه صبر کن.","Settings are still loading. Please wait a moment."));return;}
     if (switchXray && connectedEntry === entry) return;
     if (engine === 'wireguard' && (!wireGuardConfig?.trim() || wireGuardConfig.length > 262144)) { setError(tr("کانفیگ WireGuard معتبر نیست.")); return; }
     const xrayInput = source === 'subscription' ? (rowTap ? rows[entry!]?.profile : selectedProfile) : profile.trim();
@@ -799,6 +799,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     setPending(true); setError(''); Keyboard.dismiss();
     let ocSavedForQuick=false;
     try {
+      await flushAppTraffic();
       if (engine === 'wireguard') await native.wireguard!.connect(wireGuardConfig!);
       else if (engine === 'xray') {
         if (switchXray) {

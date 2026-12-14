@@ -312,6 +312,18 @@ class XrayModule(private val context: ReactApplicationContext) : ReactContextBas
     }
 
     @ReactMethod
+    fun saveAppTraffic(mode: String, input: ReadableArray, promise: Promise) {
+        try {
+            require(input.size() <= 120)
+            val packages = (0 until input.size()).map { requireNotNull(input.getString(it)) }
+            AppTrafficPolicy.save(context, mode, packages)
+            promise.resolve(true)
+        } catch (_: Exception) {
+            promise.reject("E_APP_TRAFFIC", "App traffic settings could not be saved.")
+        }
+    }
+
+    @ReactMethod
     fun appIcons(input: ReadableArray, promise: Promise) {
         try {
             require(input.size() <= 40)

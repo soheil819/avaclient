@@ -187,6 +187,7 @@ class SshVpnService : VpnService() {
             builder.addAddress(p.local.address, p.local.prefix).addRoute("0.0.0.0", 0)
             p.local6?.let { builder.addAddress(it.address, it.prefix).addRoute("::", 0) }
             p.dns.forEach { builder.addDnsServer(it) }
+            AppTrafficPolicy.apply(this, builder)
             val device = builder.establish() ?: return "E_SSH_CONSENT"
             tun = device
             session?.start(device.fd.toLong())

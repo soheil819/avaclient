@@ -489,6 +489,7 @@ class AnyConnectVpnService : VpnService() {
             .addAddress(plan.address, plan.prefix)
         plan.routes.forEach { (ip, bits) -> builder.addRoute(ip, bits) }
         plan.dns.forEach { builder.addDnsServer(it) }
+        AppTrafficPolicy.apply(this, builder)
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false)
         return builder.establish() ?: throw OcFailure("E_OC_CONSENT")
     }
