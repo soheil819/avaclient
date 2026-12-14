@@ -2,7 +2,7 @@ import React from 'react';
 import {Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent} from 'react-native';
 import Svg, {Path} from 'react-native-svg';
 import {Text} from './AvaText';
-import type {ActiveLayoutPalette} from './AvaTheme';
+import {getLatencyColors, getLatencyValueColor, type ActiveLayoutPalette, type LatencyTone} from './AvaTheme';
 import type {Engine} from './VpnWorkspace';
 
 export type ProtocolChoiceId = Engine | 'just-dns';
@@ -16,10 +16,12 @@ export type ProtocolDesignItem = {
   available?: boolean;
 };
 
-type CardIcon = ProtocolChoiceId | 'profile';
+export type CardIcon = ProtocolChoiceId | 'profile';
 type CardItem = Omit<ProtocolDesignItem,'id'> & {
   id: CardIcon;
   extra?: string;
+  ping?: string;
+  pingTone?: LatencyTone;
   hint?: string;
   accessibilityName?: string;
   testID?: string;
@@ -30,6 +32,7 @@ type CardProps = {
   selection: boolean;
   selectedLabel: string;
   unavailableLabel: string;
+  square?: boolean;
 };
 export type ProfileDesignItem = CardItem & {index:number};
 type Props = {
@@ -91,15 +94,41 @@ const icons: Record<CardIcon, {body?: string; main: string; detail?: string}> = 
   },
 };
 
-function Icon({id, color}: {id: CardIcon; color: string}) {
+function Icon({id, color, size = 40}: {id: CardIcon; color: string; size?: number}) {
   const icon = icons[id];
-  return <View style={styles.iconBox} accessible={false} importantForAccessibility="no-hide-descendants">
-    <Svg width={40} height={40} viewBox="0 0 36 36">
+  return <View style={[styles.iconBox, size !== 40 && {width: size + 2, height: size}]} accessible={false} importantForAccessibility="no-hide-descendants">
+    <Svg width={size} height={size} viewBox="0 0 36 36">
       {!!icon.body && <Path d={icon.body} fill={color} fillOpacity={0.11} />}
       <Path d={icon.main} stroke={color} strokeWidth={2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
       {!!icon.detail && <Path d={icon.detail} stroke={color} strokeOpacity={0.72} strokeWidth={1.85} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
     </Svg>
   </View>;
+}
+
+export function ProtocolCardIcon({id, palette, selected = false, connected = false, size = 34}: {
+  id: CardIcon; palette: ActiveLayoutPalette; selected?: boolean; connected?: boolean; size?: number;
+}) {
+  const neon = palette.isNeon;
+  const color = connected
+    ? palette.success
+    : neon
+      ? (selected ? palette.accent : blend(palette.muted, palette.accent, 0.34))
+      : palette.accent;
+  return <Icon id={id} color={color} size={size} />;
+}
+
+export function protocolCardSurface(palette: ActiveLayoutPalette, selected: boolean, connected = false) {
+  const neon = palette.isNeon;
+  const active = selected || connected;
+  const base = active
+    ? neon ? blend(palette.accentSoft, palette.page, 0.22) : palette.accentSoft
+    : neon ? blend(palette.panel, palette.muted, 0.05) : palette.panel;
+  const border = connected
+    ? palette.success
+    : selected
+      ? palette.accent
+      : neon ? blend(palette.line, palette.muted, 0.18) : palette.line;
+  return {base, border};
 }
 
 const blend = (from: string, to: string, t: number) => '#' + [1,3,5].map(i => {
@@ -116,22 +145,24 @@ function SelectedBadge({accent, actionInk, rtl}: {accent: string; actionInk: str
   </View>;
 }
 
-function ProtocolCard({item, palette, rtl, selection, selectedLabel, unavailableLabel, onSelect}: CardProps & {item: CardItem;onSelect:()=>void}) {
+export const SelectedCheckBadge = SelectedBadge;
+
+function ProtocolCard({item, palette, rtl, selection, selectedLabel, unavailableLabel, square = false, onSelect}: CardProps & {item: CardItem;onSelect:()=>void}) {
   const [focused, setFocused] = React.useState(false);
   const neon = palette.isNeon;
   const selected = !!item.selected;
   const disabled = !!item.disabled || item.available === false;
   const subtitle = item.available === false ? (item.hint||unavailableLabel) : selected ? selectedLabel : item.subtitle;
-  const base = selected
-    ? neon ? blend(palette.accentSoft,palette.page,0.22) : palette.accentSoft
-    : neon ? blend(palette.panel,palette.muted,0.05) : palette.panel;
-  const line = selected || focused ? palette.accent : neon ? blend(palette.line,palette.muted,0.18) : palette.line;
+  const {base, border: baseBorder} = protocolCardSurface(palette, selected);
+  const line = focused ? palette.accent : baseBorder;
   const iconColor = neon ? (selected ? palette.accent : blend(palette.muted,palette.accent,0.34)) : palette.accent;
+  const pingColors = item.ping ? getLatencyColors(palette, item.pingTone ?? 'good') : null;
+  const pingIsNumeric = !!item.ping && /\bms\b/i.test(item.ping);
   return <Pressable
     testID={item.testID}
     accessibilityRole={selection?'radio':'button'}
     accessibilityLabel={item.accessibilityName || item.title}
-    accessibilityHint={subtitle}
+    accessibilityHint={item.ping ? `${subtitle} · ${item.ping}` : subtitle}
     accessibilityState={{...(selection?{checked:selected}:{}),disabled}}
     disabled={disabled}
     focusable={!disabled}
@@ -140,6 +171,7 @@ function ProtocolCard({item, palette, rtl, selection, selectedLabel, unavailable
     onPress={onSelect}
     style={({pressed}) => [
       styles.card,
+      square && styles.squareCard,
       {backgroundColor:base,borderColor:line,borderRadius:palette.surfaceRadius,borderWidth:selected||focused?1.5:1},
       focused && {borderWidth:2,padding:10},
       pressed && !disabled && {backgroundColor:palette.raised,opacity:0.86},
@@ -147,11 +179,14 @@ function ProtocolCard({item, palette, rtl, selection, selectedLabel, unavailable
     ]}
   >
     {selected && item.available !== false && <SelectedBadge accent={palette.accent} actionInk={palette.actionInk} rtl={rtl} />}
-    <Icon id={item.id} color={iconColor} />
-    <Text accessible={false} style={[styles.title,{color:palette.ink},item.id==='ikev2'&&{fontFamily:'sans-serif'}]} numberOfLines={2}>{item.title}</Text>
+    <Icon id={item.id} color={iconColor} size={square ? 34 : 40} />
+    <Text accessible={false} style={[styles.title,square&&styles.squareTitle,{color:palette.ink},item.id==='ikev2'&&{fontFamily:'sans-serif'}]} numberOfLines={2}>{item.title}</Text>
     <View pointerEvents="none" style={[styles.subtitleRow,{flexDirection:rtl ? 'row-reverse' : 'row'}]}>
-      <Text accessible={false} numberOfLines={2} style={[styles.subtitle,{color:selected && item.available !== false ? palette.accent : palette.muted,fontWeight:selected && item.available !== false ? '700' : '400',writingDirection:rtl ? 'rtl' : 'ltr'}]}>{subtitle}</Text>
+      <Text accessible={false} numberOfLines={square?1:2} style={[styles.subtitle,{color:selected && item.available !== false ? palette.accent : palette.muted,fontWeight:selected && item.available !== false ? '700' : '400',writingDirection:rtl ? 'rtl' : 'ltr'}]}>{subtitle}</Text>
     </View>
+    {!!item.ping && pingColors && <View pointerEvents="none" style={[styles.pingPill,{backgroundColor:pingColors.bg,borderColor:pingColors.border}]}>
+      <Text accessible={false} numberOfLines={1} style={[styles.pingText,{color:pingIsNumeric?getLatencyValueColor(palette,item.pingTone ?? 'good'):pingColors.text,writingDirection:pingIsNumeric?'ltr':rtl?'rtl':'ltr'}]}>{item.ping}</Text>
+    </View>}
     {!!item.extra && <Text accessible={false} numberOfLines={2} style={[styles.profileName,{color:palette.muted}]}>{item.extra}</Text>}
   </Pressable>;
 }
@@ -183,7 +218,7 @@ export function SubscriptionProfileGrid({items,onPick,...props}:Omit<CardProps,'
   return <View testID="ava-profile-grid" accessibilityRole="radiogroup" style={styles.grid}
     onLayout={e=>setWidth(e.nativeEvent.layout.width)}>
     {rows.map(row=><View key={row[0].index} style={[styles.row,{flexDirection:props.rtl?'row-reverse':'row'}]}>
-      {row.map(item=><ProtocolCard key={item.index} {...props} selection item={item} onSelect={()=>onPick(item.index)}/>)}
+      {row.map(item=><ProtocolCard key={item.index} {...props} square={columns === 2 && fontScale <= 1.25} selection item={item} onSelect={()=>onPick(item.index)}/>)}
       {columns === 2 && row.length === 1 && <View style={styles.spacer} />}
     </View>)}
   </View>;
@@ -195,13 +230,17 @@ const styles = StyleSheet.create({
   spacer:{flex:1},
   card:{flex:1,minWidth:0,minHeight:126,paddingHorizontal:12,paddingVertical:12,borderWidth:1,
     overflow:'hidden',alignItems:'center',justifyContent:'center',gap:5},
+  squareCard:{aspectRatio:1,minHeight:148,paddingHorizontal:10,paddingVertical:11,gap:4},
   checkBadge:{position:'absolute',top:9,width:20,height:20,borderRadius:10,alignItems:'center',justifyContent:'center'},
   badgeRight:{right:9},
   badgeLeft:{left:9},
   disabled:{opacity:0.47},
   iconBox:{width:42,height:40,alignItems:'center',justifyContent:'center'},
   title:{fontSize:16.5,fontWeight:'800',textAlign:'center',alignSelf:'stretch',writingDirection:'auto'},
+  squareTitle:{fontSize:15,lineHeight:21},
   subtitleRow:{minWidth:0,alignSelf:'stretch',alignItems:'center',justifyContent:'center',gap:4,direction:'ltr'},
-  subtitle:{flexShrink:1,fontSize:12.5,lineHeight:19,textAlign:'center'},
+  subtitle:{flexShrink:1,fontSize:12.5,lineHeight:18,textAlign:'center'},
+  pingPill:{paddingHorizontal:9,paddingVertical:3,borderRadius:999,borderWidth:1,alignItems:'center',justifyContent:'center',maxWidth:'100%',marginTop:2},
+  pingText:{fontSize:11.5,lineHeight:16,fontWeight:'800',textAlign:'center',includeFontPadding:false,fontVariant:['tabular-nums']},
   profileName:{fontSize:12,lineHeight:17,textAlign:'center',alignSelf:'stretch',writingDirection:'auto'},
 });

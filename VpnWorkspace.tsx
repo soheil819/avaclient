@@ -12,13 +12,13 @@ import XraySubscriptionGesture, {type RevealSide} from './XraySubscriptionGestur
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Svg, {Path} from 'react-native-svg';
-import { getLayoutTokens, type ColorScheme, type LayoutTheme } from './AvaTheme';
+import { getLatencyColors, getLatencyValueColor, getLayoutTokens, latencyToneForMs, type ColorScheme, type LatencyTone, type LayoutTheme } from './AvaTheme';
 import SharedSettings, {type ThemeSettingsProps} from './SharedSettings';
 import AvaAccountStrip from './AvaAccountStrip';
 import {AvaAppUpdateBanner,AvaAppUpdateSettings,useAvaAppUpdates} from './AvaAppUpdates';
 import {isAvaIssuedLink,isAvaServiceLink,queryAvaSubscriptionUsername,type AvaImportResult} from './AvaServiceAccount';
 import {awaitingVpn,type Attempt} from './VpnSubmissionState';
-import {XraySettingsPanel, useXraySettings} from './XraySettings';
+import {XraySettingsPanel, XrayAppTrafficPanel, useXraySettings} from './XraySettings';
 import { useXrayBulkProbe } from './useXrayBulkProbe';
 import AndroidVpnSetup from './AndroidVpnSetup';
 import HeaderControl from './HeaderControl';
@@ -29,7 +29,7 @@ import AnyConnectEditor from './AnyConnectEditor';
 import WireGuardClientPanel from './WireGuardClientPanel';
 import ExtraVpnPanel from './ExtraVpnPanel';
 import {componentText} from './ComponentTranslations';
-import VpnProtocolDesign,{SubscriptionProfileGrid,type ProfileDesignItem} from './VpnProtocolDesign';
+import VpnProtocolDesign,{ProtocolCardIcon,SelectedCheckBadge,SubscriptionProfileGrid,protocolCardSurface,type CardIcon,type ProfileDesignItem} from './VpnProtocolDesign';
 import {ScreenHalo, useHomeRates, type Rate} from './VpnHomeDesign';
 import {extraEngines,isExtraEngine,type ExtraEngine} from './ExtraVpnProfiles';
 import XrayQrPreview, {nativeQr, type XrayQrOutput} from './XrayQrPreview';
@@ -193,17 +193,19 @@ const libraryGlyphs = {
   stop: 'M6 6h12v12H6z',
 } as const;
 
-function LibraryAction({label,onPress,icon,primary=false,selected=false,disabled=false}: {
-  label:string;onPress:()=>void;icon:keyof typeof libraryGlyphs;primary?:boolean;selected?:boolean;disabled?:boolean;
+function LibraryAction({label,onPress,icon,primary=false,selected=false,danger=false,disabled=false}: {
+  label:string;onPress:()=>void;icon:keyof typeof libraryGlyphs;primary?:boolean;selected?:boolean;danger?:boolean;disabled?:boolean;
 }) {
   const styles=React.useContext(VpnStyles);
+  const active = !danger && (primary || selected);
   return <Pressable accessibilityRole="button" accessibilityState={{disabled,selected}} disabled={disabled}
-    onPress={onPress} style={({pressed})=>[styles.libraryControl,(primary||selected)&&styles.selected,
+    onPress={onPress} style={({pressed})=>[styles.libraryControl,active&&styles.libraryControlActive,danger&&styles.dangerAction,
       pressed&&!disabled&&styles.libraryPressed,disabled&&styles.disabled]}>
     <Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}>
-      <Path d={libraryGlyphs[icon]} fill="none" stroke={styles.libraryGlyph.color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"/>
+      <Path d={libraryGlyphs[icon]} fill="none" stroke={danger?styles.dangerActionText.color:styles.libraryGlyph.color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"/>
     </Svg>
-    <Text textBreakStrategy="simple" style={styles.libraryControlLabel}>{label}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.84} textBreakStrategy="simple"
+      style={[styles.libraryControlLabel,active&&styles.libraryControlActiveLabel,danger&&styles.dangerActionText]}>{label}</Text>
   </Pressable>;
 }
 
@@ -1184,12 +1186,26 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     const native=mmdEngine(row);
     const tech=row.kind==='OpenConnect'?'AnyConnect':row.kind==='SSH'?'SSH VPN':row.kind;
     const nativeLabel=row.name.startsWith(row.kind+' · ')?row.name.slice(row.kind.length+3):row.name;
+    const bulk=bulkResult(i);
+    const entryDelay=delayFor(i);
+    const ping=testingEntry===i||bulk?.status==='pending' ? tx('در حال تست…','Testing…')
+      : entryDelay!==undefined ? `${entryDelay.toLocaleString(locale)} ms`
+      : delays[i]===null||bulk?.status==='failure' ? tx('بی‌پاسخ','No response')
+      : bulk?.status==='cancelled' ? tx('تست نشد','Not tested')
+      : undefined;
+    const pingTone:LatencyTone|undefined=testingEntry===i||bulk?.status==='pending'||bulk?.status==='cancelled' ? 'muted'
+      : entryDelay!==undefined ? latencyToneForMs(entryDelay)
+      : delays[i]===null||bulk?.status==='failure' ? 'bad'
+      : undefined;
+    const subtitle=native?tx('کانفیگ از ساب','Subscription profile'):tech;
     return {
       index:i,
       id:native==='mmdssh'?'ssh':native??(row.profile?'xray':'profile'),
       title:native?tech:row.name,
       extra:native?nativeLabel:undefined,
-      subtitle:native?tx('کانفیگ از ساب','Subscription profile'):tech,
+      subtitle,
+      ping,
+      pingTone,
       selected: selected===i||selectedNative===i,
       disabled: inFlight||liveConnection,
       available: true,
@@ -1197,6 +1213,28 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
       testID:'ava-pick-profile-'+i,
     };
   }):[];
+  const singleColumnLibrary = screenWidth < 340 || fontScale > 1.3;
+  const bulkRespondedCount = bulkResultsCurrent
+    ? Object.values(probeBulk.results).filter(result => result.status === 'success').length
+    : 0;
+  const bulkProgressRatio = probeBulk.progress.total > 0
+    ? Math.min(1, probeBulk.progress.completed / probeBulk.progress.total)
+    : 0;
+  const libraryLayoutRows = React.useMemo(() => {
+    const out: Array<{kind:'info';item:(typeof sortedLibraryRows)[number]} | {kind:'pair';items:Array<(typeof sortedLibraryRows)[number]>}> = [];
+    for (const entry of sortedLibraryRows) {
+      if (entry.row.kind === 'INFO') {
+        out.push({kind:'info',item:entry});
+      } else if (singleColumnLibrary) {
+        out.push({kind:'pair',items:[entry]});
+      } else {
+        const last = out[out.length - 1];
+        if (last && last.kind === 'pair' && last.items.length === 1) last.items.push(entry);
+        else out.push({kind:'pair',items:[entry]});
+      }
+    }
+    return out;
+  }, [sortedLibraryRows, singleColumnLibrary]);
 
   const displayState = dns.phase==='connected' ? dnsText(language,'on') : dnsLive ? tr("در حال اتصال…") : checking ? tr("در حال بررسی…") : pending && !liveConnection ? tr("در حال اتصال…") : message(phaseLabel[currentPhase]);
   const dashboardHome=screen==='home';
@@ -1431,8 +1469,8 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
                 <Action secondary label={tr("انصراف")} disabled={savedBusy} onPress={() => setDraft(null)} />
               </> : saved.map(item => <View key={item.id} style={styles.subRow}>
                 <Pressable accessibilityRole="button" disabled={savedBusy} onPress={() => void openSaved(item)} style={styles.savedName}>
-                  <Text style={styles.engineLabel} numberOfLines={2}>{item.label}</Text>
-                  <Text style={styles.small}>{item.kind === 'subscription' ? tr("ساب") : tr("کانفیگ")}</Text>
+                  <Text style={[styles.engineLabel,styles.subscriptionCopy]} numberOfLines={2}>{item.label}</Text>
+                  <Text style={[styles.small,styles.subscriptionCopy]}>{item.kind === 'subscription' ? tr("ساب") : tr("کانفیگ")}</Text>
                 </Pressable>
                 <View style={[styles.engines, styles.savedActions]}>
                   {item.kind === 'subscription' && <Pressable accessibilityRole="button"
@@ -1443,14 +1481,44 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
                     style={[styles.engine,styles.compact,styles.savedCompact,source === 'subscription' && activeSaved === item.id && styles.selected]}>
                     <ControlLabel style={styles.compactText}>{source === 'subscription' && activeSaved === item.id ? tr("انتخاب شد") : tr("انتخاب")}</ControlLabel>
                   </Pressable>}
-                  <Pressable accessibilityRole="button" accessibilityLabel={tr("ویرایش ") + item.label} disabled={savedBusy} onPress={() => void openSaved(item, true)} style={[styles.engine,styles.compact,styles.savedCompact]}><Text style={styles.compactText}>{tr("ویرایش")}</Text></Pressable>
-                  {nativeQr && <Pressable accessibilityRole="button" accessibilityLabel={'QR ' + item.label} disabled={qrBusy || savedBusy || probeBulk.running || pending || testing} onPress={() => void savedQr(item)} style={[styles.engine,styles.compact,styles.savedCompact]}><Text style={styles.compactText}>QR</Text></Pressable>}
-                  <Pressable accessibilityRole="button" accessibilityLabel={tr("حذف ") + item.label} disabled={savedBusy} onPress={() => deleteSaved(item)} style={[styles.engine,styles.compact,styles.savedCompact]}><Text style={styles.compactText}>{tr("حذف")}</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr("ویرایش ") + item.label} disabled={savedBusy} onPress={() => void openSaved(item, true)} style={[styles.engine,styles.compact,styles.savedCompact]}><ControlLabel style={styles.compactText}>{tr("ویرایش")}</ControlLabel></Pressable>
+                  {nativeQr && <Pressable accessibilityRole="button" accessibilityLabel={'QR ' + item.label} disabled={qrBusy || savedBusy || probeBulk.running || pending || testing} onPress={() => void savedQr(item)} style={[styles.engine,styles.compact,styles.savedCompact]}><ControlLabel style={styles.compactText}>QR</ControlLabel></Pressable>}
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr("حذف ") + item.label} disabled={savedBusy} onPress={() => deleteSaved(item)} style={[styles.engine,styles.compact,styles.savedCompact,styles.dangerAction]}><ControlLabel style={[styles.compactText,styles.dangerActionText]}>{tr("حذف")}</ControlLabel></Pressable>
                 </View>
               </View>)}
             </View>}
               {source==='subscription'&&rows.length>0&&pickingProfile&&<>
-                <Text style={styles.libraryHint}>{profileTiles.length ? tx('یک کانفیگ انتخاب کن؛ اتصال از صفحهٔ اصلی شروع می‌شود.','Choose a profile, then connect from the home screen.') : tx('این ساب کانفیگ قابل‌اتصال روی این دستگاه ندارد.','This subscription has no profiles that can connect on this device.')}</Text>
+                <View style={[styles.card,styles.librarySummary]}>
+                  <View style={styles.libraryHeading}>
+                    <Text style={[styles.libraryHint,styles.fill]}>{profileTiles.length ? tx('یک کانفیگ انتخاب کن؛ اتصال از صفحهٔ اصلی شروع می‌شود.','Choose a profile, then connect from the home screen.') : tx('این ساب کانفیگ قابل‌اتصال روی این دستگاه ندارد.','This subscription has no profiles that can connect on this device.')}</Text>
+                    {libraryCounts.total>0&&<View style={styles.libraryCounter}>
+                      <Text style={styles.libraryCounterLabel}>{libraryCounts.total.toLocaleString(locale)} {tr('کانفیگ')}</Text>
+                    </View>}
+                  </View>
+                  <View style={styles.libraryActions}>
+                    <LibraryAction icon={probeBulk.running?'stop':'latency'} primary={!probeBulk.running} danger={probeBulk.running}
+                      label={probeBulk.cancelling ? tr("در حال توقف…") : probeBulk.running ? tr('توقف تست لیست') : tr('تست همه')}
+                      disabled={probeBulk.cancelling || pending || loadingSub || testing || (!probeBulk.running && !libraryCounts.available)}
+                      onPress={() => probeBulk.running ? probeBulk.cancel() : void startBulk()} />
+                  </View>
+                  {probeFeedback?.entry === -1 && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
+                  {bulkResultsCurrent && <>
+                    {probeBulk.running && <View style={styles.bulkProgressTrack} importantForAccessibility="no">
+                      <View style={[styles.bulkProgressFill,{width:`${Math.max(4,bulkProgressRatio*100)}%`}]} />
+                    </View>}
+                    <Text style={styles.libraryHint} accessibilityLiveRegion="polite">
+                      {probeBulk.progress.completed.toLocaleString(locale)}{tr(" از ")}{probeBulk.progress.total.toLocaleString(locale)}{tr(" بررسی شد")}
+                      {!probeBulk.running && probeBulk.progress.completed > 0 ? ' · ' + bulkRespondedCount.toLocaleString(locale) + tr(" پاسخ داد") : ''}
+                    </Text>
+                  </>}
+                  {profileTiles.length > 1 && <View accessibilityRole="radiogroup" style={[styles.librarySort,stackLibraryControls&&styles.libraryStack]}>
+                    {([['original','ترتیب ساب'],['name','نام'],['delay','ترتیب تأخیر']] as const).map(([kind,label]) =>
+                      <Pressable key={kind} accessibilityRole="radio" accessibilityState={{checked: sort === kind}}
+                        onPress={() => setSort(kind)} style={[styles.librarySortOption,sort===kind&&styles.librarySortActive]}>
+                        <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.82} style={[styles.libraryControlLabel,sort===kind&&styles.libraryCounterLabel]}>{tr(label)}</ControlLabel>
+                      </Pressable>)}
+                  </View>}
+                </View>
                 <SubscriptionProfileGrid items={profileTiles} palette={palette} rtl={rtl} onPick={chooseSubscriptionProfile}
                   selectedLabel={tx('انتخاب فعلی','Current selection')}
                   unavailableLabel={tx('در این دستگاه در دسترس نیست','Unavailable on this device')}/>
@@ -1468,92 +1536,133 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
                   {librarySelection && <Text numberOfLines={2} style={styles.libraryHint}>{tr('انتخاب فعلی: ')}{librarySelection}</Text>}
                   <View style={[styles.libraryActions,stackLibraryControls&&styles.libraryStack]}>
                     <LibraryAction icon="refresh" label={tr("به‌روزرسانی ساب")} disabled={loadingSub || pending || testing || probeBulk.running || !refetchUrl} onPress={() => void importSubscription(refetchUrl)} />
-                    <LibraryAction icon={probeBulk.running?'stop':'latency'} primary label={probeBulk.cancelling ? tr("در حال توقف…") : probeBulk.running ? tr("توقف تست لیست") : tr('تست همه')} disabled={probeBulk.cancelling || pending || loadingSub || testing || !libraryCounts.available} onPress={() => probeBulk.running ? probeBulk.cancel() : void startBulk()} />
+                    <LibraryAction icon={probeBulk.running?'stop':'latency'} primary={!probeBulk.running} danger={probeBulk.running} label={probeBulk.cancelling ? tr("در حال توقف…") : probeBulk.running ? tr("توقف تست لیست") : tr('تست همه')} disabled={probeBulk.cancelling || pending || loadingSub || testing || (!probeBulk.running && !libraryCounts.available)} onPress={() => probeBulk.running ? probeBulk.cancel() : void startBulk()} />
                   </View>
                   {probeFeedback?.entry === -1 && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
-                  {bulkResultsCurrent && <Text style={styles.libraryHint} accessibilityLiveRegion="polite">{probeBulk.progress.completed.toLocaleString(locale)}{tr(" از ")}{probeBulk.progress.total.toLocaleString(locale)}{tr(" بررسی شد")}{!probeBulk.running && probeBulk.progress.completed > 0 ? ' · ' + Object.values(probeBulk.results).filter(result => result.status === 'success').length.toLocaleString(locale) + tr(" پاسخ داد") : ''}</Text>}
+                  {bulkResultsCurrent && <>
+                    {probeBulk.running && <View style={styles.bulkProgressTrack} importantForAccessibility="no">
+                      <View style={[styles.bulkProgressFill,{width:`${Math.max(4,bulkProgressRatio*100)}%`}]} />
+                    </View>}
+                    <Text style={styles.libraryHint} accessibilityLiveRegion="polite">{probeBulk.progress.completed.toLocaleString(locale)}{tr(" از ")}{probeBulk.progress.total.toLocaleString(locale)}{tr(" بررسی شد")}{!probeBulk.running && probeBulk.progress.completed > 0 ? ' · ' + bulkRespondedCount.toLocaleString(locale) + tr(" پاسخ داد") : ''}</Text>
+                  </>}
                   <View accessibilityRole="radiogroup" style={[styles.librarySort,stackLibraryControls&&styles.libraryStack]}>
                     {([['original','ترتیب ساب'],['name','نام'],['delay','ترتیب تأخیر']] as const).map(([kind,label]) =>
                       <Pressable key={kind} accessibilityRole="radio" accessibilityState={{checked: sort === kind}}
                         onPress={() => setSort(kind)} style={[styles.librarySortOption,sort===kind&&styles.librarySortActive]}>
-                        <ControlLabel style={[styles.libraryControlLabel,sort===kind&&styles.libraryCounterLabel]}>{tr(label)}</ControlLabel>
+                        <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.82} style={[styles.libraryControlLabel,sort===kind&&styles.libraryCounterLabel]}>{tr(label)}</ControlLabel>
                       </Pressable>)}
                   </View>
                   <Text style={styles.libraryHint}>{tr('لمس: اتصال. برای تست یا اشتراک‌گذاری، سوایپ کن یا نگه دار.')}</Text>
                 </View>
-                {sortedLibraryRows.map(({row,i})=>{
-                  const selectable = row.profile !== null;
-                  const imported=mmdEngine(row);
-                  const canUseImported=!!imported&&cap[imported]&&!!parseSubscriptionNativeArgs(row);
-                  const isSelected = selected === i||selectedNative===i;
-                  const revealed = swipeRow?.index === i && selectable ? swipeRow.side : null;
-                  const entryIsConnected = states.xray === 'connected' && connectedEntry === i;
-                  const entryDelay = delayFor(i);
-                  const rowStatus = row.kind === 'INFO' ? tx('اطلاعات اشتراک؛ قابل اتصال یا تست نیست','Subscription info; not a connection profile') :
-                    !selectable ? row.kind==='SSH'&&!row.nativeConfig ? tx('اطلاعات لازم برای پراکسی SSH کامل نیست.','The SSH proxy profile is missing required settings.') :
-                    imported ? (canUseImported ? '' : tx('موتور اتصال روی این دستگاه در دسترس نیست.','The connection engine is unavailable on this device.')) :
-                    tx('در این نسخه پشتیبانی نمی‌شود یا تنظیمات کافی ندارد.','Not supported or missing required settings.') :
-                    testingEntry === i ? tx('در حال تست…','Testing…') :
-                    entryIsConnected ? tx('متصل','Connected') :
-                    entryDelay !== undefined ? entryDelay.toLocaleString(locale)+' ms' :
-                    delays[i] === null || bulkResult(i)?.status === 'failure' ? tx('بی‌پاسخ','No response') :
-                    bulkResult(i)?.status === 'cancelled' ? tx('تست نشد','Not tested') : '';
-                  const details = <View style={[styles.libraryDetails,stackLibraryControls&&styles.libraryStack]}>
-                    <View style={styles.libraryCopy}>
+                <View style={styles.libraryGrid}>
+                {libraryLayoutRows.map(layoutRow => {
+                  if (layoutRow.kind === 'info') {
+                    const {row,i} = layoutRow.item;
+                    return <View key={'info-'+i} style={styles.libraryInfoBanner}>
                       <Text style={styles.libraryName} numberOfLines={2}>{row.name}</Text>
-                      <Text style={styles.libraryHint} accessibilityLiveRegion="polite">{row.kind==='INFO' ? rowStatus : row.kind+(!selectable&&rowStatus?' · '+rowStatus:'')}</Text>
-                    </View>
-                    {selectable&&(isSelected||rowStatus) && <View style={[styles.libraryPills,stackLibraryControls&&styles.libraryPillsWide]}>
-                      {!!rowStatus && <Text style={[styles.libraryPill,
-                        entryIsConnected?styles.libraryConnected:
-                        entryDelay!==undefined?(entryDelay<250?styles.libraryGood:entryDelay>600?styles.libraryBad:styles.libraryNeutral):
-                        (delays[i]===null||bulkResult(i)?.status==='failure')?styles.libraryBad:null]}>{rowStatus}</Text>}
-                      {isSelected && !entryIsConnected && <Text style={[styles.libraryPill,styles.librarySelectedPill]}>{tr('انتخاب شد')}</Text>}
-                    </View>}
-                  </View>;
-                  const shareRow = () => {
-                    const raw=row.profile;
-                    if(!raw) return;
-                    const value=xrayQrExport('profile',raw);
-                    setSwipeRow(null);
-                    if (!value) return;
-                    Alert.alert(tr('اشتراک‌گذاری'),row.name,[
-                      {text:tr('انصراف'),style:'cancel'},
-                      {text:tr(raw.startsWith('ava-outbound:') ? 'اشتراک کانفیگ' : 'اشتراک لینک'),
-                        onPress:() => {void Share.share({message:value}).catch(()=>setProbeFeedback({entry:i,
-                          text:tx('اشتراک‌گذاری انجام نشد.','Could not share this profile.')}));}},
-                      ...(nativeQr ? [{text:tr('نمایش QR'),onPress:()=>showQr('profile',raw)}] : []),
-                    ]);
-                  };
-                  return <View key={i} style={styles.rowGroup}>
-                    {selectable ?
-                      <XraySubscriptionGesture rowStyle={[styles.subRow,styles.libraryRow,isSelected&&styles.selected]}
-                        selected={isSelected} revealed={revealed} disabled={inFlight}
-                        surface={isSelected ? palette.accentSoft : palette.page} radius={palette.controlRadius}
-                        label={tx('اتصال به ','Connect to ')+row.name+(rowStatus ? ', '+rowStatus : '')}
-                        hint={tx('لمس: اتصال؛ سوایپ راست: تأخیر؛ سوایپ چپ: اشتراک‌گذاری','Tap to connect; swipe right for latency or left to share')}
-                        probeLabel={tx('تست تأخیر','Latency test')} shareLabel={tx('اشتراک‌گذاری','Share')}
-                        onConnect={() => {setSwipeRow(null);setProbeFeedback(null);void connect(undefined,undefined,i);}}
-                        onProbe={() => {setSwipeRow(null);void testProfile(i);}}
-                        onReveal={side => setSwipeRow(side ? {index:i,side} : null)}
-                        onMore={()=>{
-                          setSwipeRow(null);
-                          Alert.alert(row.name,undefined,[
-                            {text:tx('تست تأخیر','Latency test'),onPress:()=>void testProfile(i)},
-                            {text:tr('اشتراک‌گذاری'),onPress:shareRow},
-                            {text:tr('انصراف'),style:'cancel'},
-                          ]);
-                        }}
-                        onShare={shareRow}>
-                        {details}
-                      </XraySubscriptionGesture> :
-                      <View style={[styles.subRow,styles.libraryRow,styles.profileDetails,row.kind==='INFO'&&styles.libraryInfo]}>
-                        {details}
-                        {canUseImported&&<Action secondary label={tx('اتصال','Connect')} disabled={inFlight||liveConnection} onPress={()=>void connectMmd(row)} />}
-                      </View>}
-                    {probeFeedback?.entry === i && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
+                      <Text style={styles.libraryHint}>{tx('اطلاعات اشتراک؛ قابل اتصال یا تست نیست','Subscription info; not a connection profile')}</Text>
+                    </View>;
+                  }
+                  return <View key={'row-'+layoutRow.items[0].i} style={styles.libraryGridRow}>
+                    {layoutRow.items.map(({row,i})=>{
+                      const selectable = row.profile !== null;
+                      const imported=mmdEngine(row);
+                      const canUseImported=!!imported&&cap[imported]&&!!parseSubscriptionNativeArgs(row);
+                      const isSelected = selected === i||selectedNative===i;
+                      const revealed = swipeRow?.index === i && selectable ? swipeRow.side : null;
+                      const entryIsConnected = states.xray === 'connected' && connectedEntry === i;
+                      const entryDelay = delayFor(i);
+                      const bulk = bulkResult(i);
+                      const cardIcon: CardIcon = imported==='mmdssh' ? 'ssh' : imported ?? (row.profile ? 'xray' : 'profile');
+                      const {base: cardSurface, border: cardBorder} = protocolCardSurface(palette, isSelected, entryIsConnected);
+                      const delayText = testingEntry === i || bulk?.status === 'pending' ? tx('در حال تست…','Testing…')
+                        : entryDelay !== undefined ? entryDelay.toLocaleString(locale)+' ms'
+                        : delays[i] === null || bulk?.status === 'failure' ? tx('بی‌پاسخ','No response')
+                        : bulk?.status === 'cancelled' ? tx('تست نشد','Not tested') : '';
+                      const delayTone: LatencyTone | null = testingEntry === i || bulk?.status === 'pending' || bulk?.status === 'cancelled' ? 'muted'
+                        : entryDelay !== undefined ? latencyToneForMs(entryDelay)
+                        : delays[i] === null || bulk?.status === 'failure' ? 'bad' : null;
+                      const delayColors = delayTone ? getLatencyColors(palette, delayTone) : null;
+                      const connectedColors = getLatencyColors(palette, 'connected');
+                      const unavailableReason = !selectable ? (
+                        row.kind==='SSH'&&!row.nativeConfig ? tx('اطلاعات لازم برای پراکسی SSH کامل نیست.','The SSH proxy profile is missing required settings.') :
+                        imported ? (canUseImported ? '' : tx('موتور اتصال روی این دستگاه در دسترس نیست.','The connection engine is unavailable on this device.')) :
+                        tx('در این نسخه پشتیبانی نمی‌شود یا تنظیمات کافی ندارد.','Not supported or missing required settings.')
+                      ) : '';
+                      const a11yStatus = [entryIsConnected ? tx('متصل','Connected') : '', delayText || unavailableReason].filter(Boolean).join(' · ');
+                      const details = <View style={styles.librarySquareDetails}>
+                        {(entryIsConnected || isSelected) && <SelectedCheckBadge accent={entryIsConnected ? palette.success : palette.accent} actionInk={palette.actionInk} rtl={rtl} />}
+                        <ProtocolCardIcon id={cardIcon} palette={palette} selected={isSelected} connected={entryIsConnected} size={32} />
+                        <View style={styles.librarySquareCopy}>
+                          <Text style={styles.librarySquareName} numberOfLines={2}>{row.name}</Text>
+                          <Text style={styles.librarySquareSub} numberOfLines={selectable?1:2} accessibilityLiveRegion="polite">
+                            {row.kind + (!selectable && unavailableReason ? ' · ' + unavailableReason : '')}
+                          </Text>
+                        </View>
+                        {selectable && (entryIsConnected || isSelected || !!delayText) && <View style={styles.librarySquarePills}>
+                          {entryIsConnected && <View style={[styles.libraryPillBadge,{backgroundColor:connectedColors.bg,borderColor:connectedColors.border}]}>
+                            <View style={[styles.libraryStatusDot,{backgroundColor:connectedColors.text}]} />
+                            <Text numberOfLines={1} style={[styles.libraryPillText,{color:connectedColors.text,writingDirection:rtl?'rtl':'ltr'}]}>{tx('متصل','Connected')}</Text>
+                          </View>}
+                          {!!delayText && delayColors && <View style={[styles.libraryPillBadge,{backgroundColor:delayColors.bg,borderColor:delayColors.border}]}>
+                            <Text numberOfLines={1} style={[styles.libraryPillText,{color:entryDelay!==undefined?getLatencyValueColor(palette,delayTone ?? 'good'):delayColors.text,writingDirection:entryDelay!==undefined?'ltr':rtl?'rtl':'ltr'}]}>{delayText}</Text>
+                          </View>}
+                          {isSelected && !entryIsConnected && !delayText && <View style={[styles.libraryPillBadge,styles.librarySelectedBadge]}>
+                            <Text numberOfLines={1} style={[styles.libraryPillText,styles.librarySelectedText]}>{tx('انتخاب فعلی','Current selection')}</Text>
+                          </View>}
+                        </View>}
+                        {!selectable && canUseImported && <View style={styles.librarySquareAction}>
+                          <Action secondary label={tx('اتصال','Connect')} disabled={inFlight||liveConnection} onPress={()=>void connectMmd(row)} />
+                        </View>}
+                      </View>;
+                      const shareRow = () => {
+                        const raw=row.profile;
+                        if(!raw) return;
+                        const value=xrayQrExport('profile',raw);
+                        setSwipeRow(null);
+                        if (!value) return;
+                        Alert.alert(tr('اشتراک‌گذاری'),row.name,[
+                          {text:tr('انصراف'),style:'cancel'},
+                          {text:tr(raw.startsWith('ava-outbound:') ? 'اشتراک کانفیگ' : 'اشتراک لینک'),
+                            onPress:() => {void Share.share({message:value}).catch(()=>setProbeFeedback({entry:i,
+                              text:tx('اشتراک‌گذاری انجام نشد.','Could not share this profile.')}));}},
+                          ...(nativeQr ? [{text:tr('نمایش QR'),onPress:()=>showQr('profile',raw)}] : []),
+                        ]);
+                      };
+                      return <View key={i} style={[styles.rowGroup,styles.libraryGridCell]}>
+                        {selectable ?
+                          <XraySubscriptionGesture
+                            rowStyle={[styles.librarySquareCard,!singleColumnLibrary&&styles.librarySquareAspect,{borderColor:cardBorder,borderWidth:entryIsConnected||isSelected?1.5:1,borderRadius:palette.surfaceRadius}]}
+                            compact={!singleColumnLibrary}
+                            selected={isSelected} revealed={revealed} disabled={inFlight}
+                            surface={cardSurface} radius={palette.surfaceRadius}
+                            label={tx('اتصال به ','Connect to ')+row.name+(a11yStatus ? ', '+a11yStatus : '')}
+                            hint={tx('لمس: اتصال؛ سوایپ راست: تأخیر؛ سوایپ چپ: اشتراک‌گذاری','Tap to connect; swipe right for latency or left to share')}
+                            probeLabel={tx('تست تأخیر','Latency test')} shareLabel={tx('اشتراک‌گذاری','Share')}
+                            onConnect={() => {setSwipeRow(null);setProbeFeedback(null);void connect(undefined,undefined,i);}}
+                            onProbe={() => {setSwipeRow(null);void testProfile(i);}}
+                            onReveal={side => setSwipeRow(side ? {index:i,side} : null)}
+                            onMore={()=>{
+                              setSwipeRow(null);
+                              Alert.alert(row.name,undefined,[
+                                {text:tx('تست تأخیر','Latency test'),onPress:()=>void testProfile(i)},
+                                {text:tr('اشتراک‌گذاری'),onPress:shareRow},
+                                {text:tr('انصراف'),style:'cancel'},
+                              ]);
+                            }}
+                            onShare={shareRow}>
+                            {details}
+                          </XraySubscriptionGesture> :
+                          <View style={[styles.librarySquareCard,!singleColumnLibrary&&styles.librarySquareAspect,{backgroundColor:cardSurface,borderColor:cardBorder,borderRadius:palette.surfaceRadius}]}>
+                            {details}
+                          </View>}
+                        {probeFeedback?.entry === i && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
+                      </View>;
+                    })}
+                    {!singleColumnLibrary && layoutRow.items.length === 1 && <View style={styles.libraryGridSpacer} />}
                   </View>;
                 })}
+                </View>
                 {libraryEntries.length > visibleRows && <Action secondary label={tr("نمایش کانفیگ‌های بیشتر")} onPress={() => setVisibleRows(visibleRows + 35)} />}
                 <Action secondary danger label={tr("پاک کردن فهرست")} disabled={loadingSub || pending || testing} onPress={() => {setRows([]); setSelectedNative(null); setSwipeRow(null); setActiveSaved(null); setRefetchUrl(''); setDelays({}); setBulkResultsCurrent(false); setSelected(null); setVisibleRows(35); setProfile(''); setError(''); setProbeFeedback(null); void keepSelection(null,null);}} />
               </>}
@@ -1600,7 +1709,12 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
               <Action secondary disabled={pending || testing || savedBusy || !profile.trim()} label={tr("ذخیرهٔ کانفیگ")} onPress={() => {go('library'); setSavedOpen(true); setDraft({id:null,kind:'profile',label:tr("کانفیگ Xray"),value:profile.trim()}); void loadSaved();}} />
               <Action secondary disabled={testing || pending || !profile.trim()} label={testing ? tr("در حال تست…") : tr("تست تأخیر")} onPress={() => void testProfile()} />
               {probeFeedback && probeFeedback.entry === undefined && <Text style={styles.error} accessibilityLiveRegion="polite">{probeFeedback.text}</Text>}
-              {probeDelay !== null && <Text style={styles.note}>{tr("تأخیر: ")}{probeDelay.toLocaleString(locale)}{tr(" میلی‌ثانیه")}</Text>}
+              {probeDelay !== null && (() => {
+                const probeColors = getLatencyColors(palette, latencyToneForMs(probeDelay));
+                return <View style={[styles.probeResultBadge,{backgroundColor:probeColors.bg,borderColor:probeColors.border}]}>
+                  <Text style={[styles.libraryPillText,{color:getLatencyValueColor(palette,latencyToneForMs(probeDelay)),writingDirection:rtl?'rtl':'ltr'}]}>{tr("تأخیر: ")}{probeDelay.toLocaleString(locale)}{tr(" میلی‌ثانیه")}</Text>
+                </View>;
+              })()}
             </> : <>
               <Text style={styles.note}>{tr("پس از دریافت، ساب روی همین دستگاه رمزگذاری می‌شود و در ذخیره‌شده‌ها می‌ماند.")}</Text>
               <Input label={tr("آدرس HTTPS ساب")} value={profile} change={setProfile} secret max={8192} submit={() => void importSubscription()} />
@@ -1638,7 +1752,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     {qrOutput && <XrayQrPreview language={language} data={qrOutput} onClose={() => setQrOutput(null)} layoutTheme={layoutTheme} colorScheme={colorScheme} />}
     {ocEditOpen && <AnyConnectEditor language={language} visible={ocEditOpen} onClose={() => setOcEditOpen(false)} layoutTheme={layoutTheme} colorScheme={colorScheme}
       onSaved={saved => {setOcRemembered(saved); setOcServer(saved.server); setOcUsername(saved.username); setOcSecret(''); setOcNotice(tr("اتصال ذخیره‌شده به‌روزرسانی شد."));setError('');}} />}
-    <SharedSettings visible={visible && settingsOpen} initialSection={settingsFromUpdate?'connection':undefined} onClose={() => {setSettingsOpen(false);setSettingsFromUpdate(false);}} layoutTheme={layoutTheme} colorScheme={colorScheme} onSelectTheme={onSelectTheme} language={language} onSelectLanguage={onSelectLanguage}
+    <SharedSettings appTraffic={<XrayAppTrafficPanel language={language} layoutTheme={layoutTheme} colorScheme={colorScheme} />} visible={visible && settingsOpen} initialSection={settingsFromUpdate?'connection':undefined} onClose={() => {setSettingsOpen(false);setSettingsFromUpdate(false);}} layoutTheme={layoutTheme} colorScheme={colorScheme} onSelectTheme={onSelectTheme} language={language} onSelectLanguage={onSelectLanguage}
       appearanceExtras={<><View style={styles.mapSettingDivider}>
         <View style={styles.fill}>
           <Text style={styles.settingTitle}>{tx('نقشهٔ پس‌زمینه','Map background')}</Text>
@@ -1696,7 +1810,7 @@ return StyleSheet.create({
   dashboardTools:{width:'100%',maxWidth:540,alignSelf:'center',paddingHorizontal:22,paddingBottom:24,gap:8},
   dashboardToolsNarrow:{paddingHorizontal:16},
   homePage:{width:'100%',maxWidth:640,alignSelf:'center'},
-  settingCard:{backgroundColor:p.panel,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,paddingHorizontal:14,paddingVertical:10},
+  settingCard:{backgroundColor:p.panel,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,padding:14},
   mapSetting:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:12,paddingVertical:4},
   mapSettingDivider:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:12,paddingTop:12,marginTop:4,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:p.line},
   settingTitle:{color:p.ink,fontSize:15,fontWeight:'700',lineHeight:21,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
@@ -1734,31 +1848,43 @@ return StyleSheet.create({
   libraryActions:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8},
   libraryStack:{flexDirection:'column'},
   libraryControl:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:7,flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,
-    alignItems:'center',justifyContent:'center',paddingHorizontal:9,paddingVertical:6,backgroundColor:p.panelAlt,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius},
+    alignItems:'center',justifyContent:'center',paddingHorizontal:10,paddingVertical:6,backgroundColor:p.panelAlt,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius},
+  libraryControlActive:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1.5},
   libraryControlLabel:{color:p.ink,fontSize:13,fontWeight:'700',textAlign:'center',flexShrink:1},
+  libraryControlActiveLabel:{color:p.accent,fontWeight:'800'},
   libraryGlyph:{color:p.accent},
   libraryPressed:{opacity:.72},
-  librarySummary:{padding:12,gap:8},
+  librarySummary:{padding:14,gap:10},
+  bulkProgressTrack:{height:4,borderRadius:999,backgroundColor:p.field,overflow:'hidden',alignItems:rtl?'flex-end':'flex-start'},
+  bulkProgressFill:{height:'100%',borderRadius:999,backgroundColor:p.accent},
+  libraryGrid:{gap:10},
+  libraryGridRow:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:10,alignItems:'stretch'},
+  libraryGridCell:{flex:1,minWidth:0},
+  libraryGridSpacer:{flex:1},
+  libraryInfoBanner:{backgroundColor:p.panelAlt,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,paddingHorizontal:14,paddingVertical:12,gap:4},
   libraryHeading:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8,alignItems:'center'},
   libraryHeadingTitle:{flex:1,minWidth:0,fontSize:17},
-  libraryCounter:{backgroundColor:p.accentSoft,borderColor:p.line,borderWidth:1,borderRadius:p.controlRadius,paddingHorizontal:8,paddingVertical:3},
-  libraryCounterLabel:{color:p.accent,fontWeight:'800',fontSize:12},
-  libraryHint:{color:p.muted,fontSize:12,lineHeight:20,textAlign:rtl?'right':'left'},
+  libraryCounter:{backgroundColor:p.accentSoft,borderColor:p.line,borderWidth:1,borderRadius:999,paddingHorizontal:9,paddingVertical:3,alignItems:'center',justifyContent:'center'},
+  libraryCounterLabel:{color:p.accent,fontWeight:'800',fontSize:12,includeFontPadding:false},
+  libraryHint:{color:p.muted,fontSize:12.5,lineHeight:20,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
   librarySort:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:4,padding:3,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:p.field},
-  librarySortOption:{flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,paddingHorizontal:5,paddingVertical:4,alignItems:'center',justifyContent:'center',borderRadius:Math.max(4,p.controlRadius-3)},
-  librarySortActive:{backgroundColor:p.accentSoft},
-  libraryRow:{minHeight:54,paddingVertical:7},
-  libraryInfo:{backgroundColor:p.panelAlt},
-  libraryDetails:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:6,alignItems:'center'},libraryCopy:{gap:2,flex:1,minWidth:0,alignSelf:'stretch'},
-  libraryName:{color:p.ink,fontSize:15,fontWeight:'800',textAlign:rtl?'right':'left'},
-  libraryPills:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignSelf:'flex-start',flexWrap:'wrap',maxWidth:'48%',gap:5},
-  libraryPillsWide:{maxWidth:'100%',alignSelf:rtl?'flex-end':'flex-start'},
-  libraryPill:{color:p.muted,fontSize:12,fontWeight:'700',paddingHorizontal:7,paddingVertical:2,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:p.panel,fontVariant:['tabular-nums']},
-  libraryConnected:{color:p.success,borderColor:p.success,backgroundColor:p.accentSoft},
-  libraryGood:{color:p.success},
-  libraryNeutral:{color:p.ink},
-  libraryBad:{color:p.danger,borderColor:p.danger,backgroundColor:p.dangerSoft},
-  librarySelectedPill:{color:p.accent,borderColor:p.accent,backgroundColor:p.accentSoft},
+  librarySortOption:{flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,paddingHorizontal:6,paddingVertical:4,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'transparent',borderRadius:Math.max(4,p.controlRadius-3)},
+  librarySortActive:{backgroundColor:p.accentSoft,borderColor:p.accent},
+  librarySquareCard:{width:'100%',minHeight:136,borderWidth:1,overflow:'hidden',alignItems:'stretch',justifyContent:'center'},
+  librarySquareAspect:{aspectRatio:1,minHeight:148},
+  librarySquareDetails:{flex:1,width:'100%',paddingHorizontal:10,paddingVertical:11,alignItems:'center',justifyContent:'center',gap:5},
+  librarySquareAction:{alignSelf:'stretch',marginTop:4},
+  librarySquareCopy:{width:'100%',alignItems:'center',justifyContent:'center',gap:2},
+  librarySquareName:{color:p.ink,fontSize:15,lineHeight:21,fontWeight:'800',textAlign:'center',alignSelf:'stretch',writingDirection:'auto'},
+  librarySquareSub:{color:p.muted,fontSize:12,lineHeight:17,textAlign:'center',alignSelf:'stretch',writingDirection:rtl?'rtl':'ltr'},
+  librarySquarePills:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',maxWidth:'100%',alignSelf:'center',justifyContent:'center',gap:5,marginTop:2},
+  libraryName:{color:p.ink,fontSize:15,fontWeight:'800',textAlign:rtl?'right':'left',writingDirection:'auto'},
+  libraryPillBadge:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'center',gap:5,paddingHorizontal:9,paddingVertical:3,borderWidth:1,borderRadius:999,maxWidth:'100%'},
+  libraryStatusDot:{width:6,height:6,borderRadius:3},
+  libraryPillText:{fontSize:11.5,lineHeight:16,fontWeight:'800',textAlign:'center',includeFontPadding:false,fontVariant:['tabular-nums']},
+  librarySelectedBadge:{borderColor:p.accent,backgroundColor:p.accentSoft},
+  librarySelectedText:{color:p.accent},
+  probeResultBadge:{alignSelf:rtl?'flex-end':'flex-start',paddingHorizontal:10,paddingVertical:5,borderWidth:1,borderRadius:999},
 
   errorCard:{padding:12,borderRadius:p.controlRadius,backgroundColor:p.dangerSoft},
   topRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12},
@@ -1770,15 +1896,15 @@ return StyleSheet.create({
   fill: {flex: 1},
   page: {flexGrow: 1, padding: 20, gap: 12},
   brand: {color: p.accent, fontWeight: '800', fontSize: 18,flexShrink:1},
-  title: {color: p.ink, fontWeight: '800', fontSize: 22, textAlign: rtl?'right':'left', lineHeight: 31},
+  title: {color: p.ink, fontWeight: '800', fontSize: 22, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', lineHeight: 31},
   card: {backgroundColor: p.panel, borderColor: p.line, borderWidth: 1, borderRadius: p.surfaceRadius, padding: 18, gap: 7},
-  cardTitle: {color: p.ink, fontWeight: '700', fontSize: 19, textAlign: rtl?'right':'left'},
-  note: {color: p.muted, fontSize: 14, lineHeight: 23, textAlign: rtl?'right':'left'},
+  cardTitle: {color: p.ink, fontWeight: '700', fontSize: 19, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr'},
+  note: {color: p.muted, fontSize: 14, lineHeight: 23, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr'},
   rowGroup: {gap: 7},
   profileDetails: {flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', gap: 5},
   savedName: {minHeight: 44, justifyContent: 'center', gap: 4},
   subRow: {borderWidth: 1, borderColor: p.line, borderRadius: p.controlRadius, padding: 12, gap: 5, minHeight: 52},
-  subhead: {color: p.ink, fontSize: 17, fontWeight: '700', textAlign: rtl?'right':'left', marginTop: 10},
+  subhead: {color: p.ink, fontSize: 17, fontWeight: '700', textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', marginTop: 10},
   action: {alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: p.controlRadius, padding: 10, backgroundColor: p.accent},
   secondary: {backgroundColor: p.panelAlt, borderColor: p.line, borderWidth: 1},
   dangerAction: {backgroundColor: p.dangerSoft, borderColor: p.danger, borderWidth: 1},
@@ -1786,7 +1912,7 @@ return StyleSheet.create({
   secondaryText: {color: p.ink},
   dangerActionText: {color: p.danger},
   pressed: {opacity: 0.78},
-  engines: {flexDirection: 'row', gap: 10},
+  engines: {direction: 'ltr', flexDirection: rtl?'row-reverse':'row', gap: 10},
   savedActions: {flexWrap: 'wrap', gap: 6},
   savedCompact: {flexBasis:90,flexGrow:1,flexShrink:0},
   engine: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderColor: p.line, borderWidth: 1, borderRadius: p.controlRadius},
@@ -1803,7 +1929,7 @@ return StyleSheet.create({
   input: {color: p.ink, backgroundColor: p.field, borderColor: p.line, borderWidth: 1, borderRadius: p.controlRadius, minHeight: 48, padding: 12, textAlign: 'left'},
   inputFocused: {borderColor: p.accent, borderWidth: 1.5},
   multiline: {height: 128, textAlignVertical: 'top'},
-  error: {color: p.danger, textAlign: rtl?'right':'left', lineHeight: 23},
+  error: {color: p.danger, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', lineHeight: 23},
 });
 }
 const VpnStyles = React.createContext(makeStyles('neon'));

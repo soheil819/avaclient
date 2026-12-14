@@ -53,7 +53,7 @@ export default function JustDns({language,palette:p,status,blocked,busy,toggle,h
     }
   };
   return <View style={[styles.card,{backgroundColor:p.panel,borderColor:p.line,borderRadius:p.surfaceRadius}]}>
-    {on&&<View style={[styles.statusBadge,{flexDirection:rtl?'row-reverse':'row',backgroundColor:p.accentSoft,borderColor:p.success}]}>
+    {on&&<View style={[styles.statusBadge,{alignSelf:rtl?'flex-end':'flex-start',flexDirection:rtl?'row-reverse':'row',backgroundColor:p.accentSoft,borderColor:p.success}]}>
       <View style={[styles.statusDot,{backgroundColor:p.success}]}/>
       <Text style={[styles.statusLabel,{color:p.success,writingDirection:dir}]}>{t('on')}</Text>
     </View>}

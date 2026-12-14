@@ -15,7 +15,7 @@ const bridge = NativeModules.AvaAndroidSetup as undefined | {
 export default function AndroidVpnSetup({theme, colorScheme, compact = false, language = 'fa'}: {theme: LayoutTheme; colorScheme?: ColorScheme; compact?: boolean; language?:AppLanguage}) {
   const t = (fa:ComponentLabel) => componentText(language,fa);
   const rtl = isRtlLanguage(language);
-  const textDirection = {textAlign:rtl?'right' as const:'left' as const};
+  const textDirection = {textAlign:rtl?'right' as const:'left' as const, writingDirection:rtl?'rtl' as const:'ltr' as const};
 
   const palette = getLayoutTokens(theme, colorScheme);
   const [settings, setSettings] = useState<SetupState | null>(null);

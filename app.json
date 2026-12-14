@@ -2,12 +2,12 @@
   "expo": {
     "name": "Avaclient",
     "slug": "avatun-mobile",
-    "version": "1.4.3",
+    "version": "1.5.1",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.avatun.mobile",
-      "versionCode": 9
+      "versionCode": 10
     },
     "plugins": [
       "expo-font"

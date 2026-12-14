@@ -1,5 +1,6 @@
 import {isRtlLanguage, languageChoices, type AppLanguage} from './AppLanguage';
 import {adminUi} from './AdminTranslations';
+import {componentText} from './ComponentTranslations';
 import React from 'react';
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, {Path} from 'react-native-svg';
@@ -20,10 +21,11 @@ type Props = ThemeSettingsProps & {
   visible: boolean;
   onClose: () => void;
   language?: AppLanguage;
-  initialSection?: 'connection' | 'appearance' | 'language';
+  initialSection?: 'connection' | 'apps' | 'appearance' | 'language';
   onSelectLanguage?: (language: AppLanguage) => void;
   children?: React.ReactNode;
   appearanceExtras?: React.ReactNode;
+  appTraffic?: React.ReactNode;
 };
 
 const layouts = [
@@ -31,13 +33,14 @@ const layouts = [
   { id: 'atlas', fa: 'اطلس', en: 'Atlas', subFa: 'کاغذی و روشن', subEn: 'Warm paper' },
 ] as const;
 
-export default function SharedSettings({ visible, onClose, layoutTheme, colorScheme = defaultColorScheme, onSelectTheme, language = 'fa', onSelectLanguage, children, initialSection, appearanceExtras }: Props) {
+export default function SharedSettings({ visible, onClose, layoutTheme, colorScheme = defaultColorScheme, onSelectTheme, language = 'fa', onSelectLanguage, children, initialSection, appearanceExtras, appTraffic }: Props) {
   const rtl = isRtlLanguage(language);
   const reduce = useReduceMotion();
   const tr = (fa: string, en: string) => adminUi(language, fa, en);
-  const [section,setSection] = React.useState<'connection'|'appearance'|'language'>(() => children ? 'connection' : 'appearance');
-  const sections: Array<'connection'|'appearance'|'language'> = [
+  const [section,setSection] = React.useState<'connection'|'apps'|'appearance'|'language'>(() => children ? 'connection' : 'appearance');
+  const sections: Array<'connection'|'apps'|'appearance'|'language'> = [
     ...(children ? ['connection' as const] : []),
+    ...(appTraffic ? ['apps' as const] : []),
     'appearance',
     ...(onSelectLanguage ? ['language' as const] : []),
   ];
@@ -56,6 +59,7 @@ export default function SharedSettings({ visible, onClose, layoutTheme, colorSch
       borderRadius: theme.controlRadius },
   ];
 
+  const twoByTwoTabs = sections.length >= 4;
   return <Modal visible={visible} onRequestClose={onClose} animationType={reduce ? 'none' : 'slide'} presentationStyle="fullScreen">
     <SafeAreaView style={[styles.safe, {backgroundColor:Platform.OS==='android' ? theme.hero : theme.page}]} edges={['top']}>
       <SafeAreaView style={[styles.safe,{backgroundColor:theme.page}]} edges={['left','right','bottom']}>
@@ -69,15 +73,16 @@ export default function SharedSettings({ visible, onClose, layoutTheme, colorSch
         {sections.length > 1 && <View accessibilityRole="tablist" style={[styles.sections,rtl && styles.rowRtl,{backgroundColor:theme.nav,borderColor:theme.line}]}>
           {sections.map(key => <Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:section===key}}
             onPress={() => {Keyboard.dismiss();setSection(key);scroll.current?.scrollTo({y:0,animated:false});}}
-            style={({pressed}) => [...choiceStyle(section===key, pressed), styles.tabChoice]}>
+            style={({pressed}) => [...choiceStyle(section===key, pressed), styles.tabChoice, twoByTwoTabs && styles.tabChoiceGrid]}>
             <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}
               style={{color:section===key?theme.accent:theme.ink,fontWeight:section===key?'800':'700',fontSize:13.5}}>
-              {key==='connection' ? tr('اتصال و دسترسی‌ها', 'Connection') : key === 'appearance' ? tr('ظاهر و رنگ', 'Appearance') : tr('زبان','Language')}
+              {key==='connection' ? tr('اتصال و دسترسی‌ها', 'Connection') : key==='apps' ? componentText(language, 'ترافیک برنامه‌ها') : key === 'appearance' ? tr('ظاهر و رنگ', 'Appearance') : tr('زبان','Language')}
             </ControlLabel>
           </Pressable>)}
         </View>}
         <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {!!children && <View style={[styles.sectionContent,section!=='connection' && styles.hidden]}>{children}</View>}
+          {!!appTraffic && <View style={[styles.sectionContent,section!=='apps' && styles.hidden]}>{appTraffic}</View>}
           {onSelectLanguage && section === 'language' && <View style={[styles.card, surface]}>
             <Text accessibilityRole="header" style={heading}>{tr('زبان برنامه', 'App language')}</Text>
             <View accessibilityRole="radiogroup" style={[styles.swatches, rtl && styles.rowRtl]}>
@@ -157,7 +162,7 @@ export default function SharedSettings({ visible, onClose, layoutTheme, colorSch
 
 const styles = StyleSheet.create({
   safe: {flex: 1},
-  header: {borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 10},
+  header: {direction: 'ltr', borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 10},
   rowRtl: {flexDirection: 'row-reverse'},
   textRtl: {textAlign: 'right', writingDirection: 'rtl'},
   title: {fontWeight: '800', fontSize: 20, flex: 1, minWidth:0},
@@ -165,13 +170,14 @@ const styles = StyleSheet.create({
   subHeading: {fontWeight: '700', fontSize: 14, opacity: 0.9},
   caption: {fontSize: 13, lineHeight: 20},
   content: {padding: 16, paddingBottom: 32, gap: 14},
-  sections:{flexDirection:'row',flexWrap:'wrap',gap:8,paddingHorizontal:16,paddingVertical:10,borderBottomWidth:StyleSheet.hairlineWidth},
+  sections:{direction:'ltr',flexDirection:'row',flexWrap:'wrap',gap:8,paddingHorizontal:16,paddingVertical:10,borderBottomWidth:StyleSheet.hairlineWidth},
   sectionContent:{gap:14},
   hidden:{display:'none'},
   card: {borderWidth: 1, padding: 14, gap: 12},
-  layoutRow: {flexDirection: 'row', gap: 10},
+  layoutRow: {direction: 'ltr', flexDirection: 'row', gap: 10},
   flexChoice: {flex: 1},
   tabChoice: {flex: 1, minWidth: 96},
+  tabChoiceGrid: {flexBasis: '47%', flexGrow: 1, minWidth: 0},
   layoutChoice: {paddingVertical: 12, gap: 6},
   layoutPreview: {width: '100%', height: 42, borderRadius: 10, borderWidth: 1, padding: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6},
   layoutPreviewOrb: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center'},
@@ -182,8 +188,8 @@ const styles = StyleSheet.create({
   primaryLanguage: {flexBasis:'100%',flexGrow:0},
   languageChoice: {flexBasis: '46%', flexGrow: 1},
   colorChoice: {flexBasis: '46%', flexGrow: 1, minHeight: 66, gap: 6},
-  swatches: {flexDirection: 'row', flexWrap: 'wrap', gap: 9},
-  swatchRow: {flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 6},
+  swatches: {direction: 'ltr', flexDirection: 'row', flexWrap: 'wrap', gap: 9},
+  swatchRow: {direction: 'ltr', flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 6},
   swatch: {flex: 1, flexDirection: 'row', overflow: 'hidden', borderRadius: 5, height: 12},
   checkDot: {width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center'},
   color: {flex: 1},

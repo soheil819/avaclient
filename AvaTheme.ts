@@ -283,3 +283,40 @@ export function getLayoutTokens(layout: LayoutTheme, colorScheme: ColorScheme = 
   activePalettes.set(key, tokens);
   return tokens;
 }
+
+export type LatencyTone = 'good' | 'medium' | 'bad' | 'muted' | 'connected';
+export type LatencyColors = { text: string; bg: string; border: string };
+
+export function latencyToneForMs(ms: number): 'good' | 'medium' | 'bad' {
+  return ms < 250 ? 'good' : ms <= 600 ? 'medium' : 'bad';
+}
+
+// Keep semantic latency status colors (green / amber / red) legible and
+// invariant across all Neon/Atlas color schemes.
+export function getLatencyColors(palette: ActiveLayoutPalette, tone: LatencyTone): LatencyColors {
+  if (tone === 'connected') {
+    return palette.isNeon
+      ? { text: palette.success, bg: '#0e2d24', border: palette.success }
+      : { text: palette.success, bg: '#e3eee6', border: palette.success };
+  }
+  if (tone === 'good') {
+    return palette.isNeon
+      ? { text: palette.success, bg: '#0e2b24', border: '#276b59' }
+      : { text: palette.success, bg: '#e5efe8', border: '#86ab92' };
+  }
+  if (tone === 'medium') {
+    return palette.isNeon
+      ? { text: '#f5c451', bg: '#2c220e', border: '#7b5f1e' }
+      : { text: '#7c4f00', bg: '#f2e8d2', border: '#c4a46a' };
+  }
+  if (tone === 'bad') {
+    return { text: palette.danger, bg: palette.dangerSoft, border: palette.danger };
+  }
+  return { text: palette.muted, bg: palette.panelAlt, border: palette.line };
+}
+
+// Ping values follow the selected color scheme; the badge surface and border
+// continue to communicate the latency state through getLatencyColors().
+export function getLatencyValueColor(palette: ActiveLayoutPalette, tone: LatencyTone): string {
+  return tone === 'muted' ? palette.muted : palette.accent;
+}

@@ -18,7 +18,7 @@ function parsePort(input:string) {
 export default function LocalProxySettings({layoutTheme,colorScheme,language='fa'}:{layoutTheme:LayoutTheme;colorScheme?:ColorScheme;language?:AppLanguage}){
   const t = (fa:ComponentLabel) => componentText(language,fa);
   const rtl = isRtlLanguage(language);
-  const textDirection = {textAlign:rtl?'right' as const:'left' as const};
+  const textDirection = {textAlign:rtl?'right' as const:'left' as const, writingDirection:rtl?'rtl' as const:'ltr' as const};
   const rowDirection = {flexDirection:rtl?'row-reverse' as const:'row' as const};
 
   const {localProxy,setLocalProxy}=useXraySettings();
