@@ -240,7 +240,7 @@ open class XrayVpnService : VpnService() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "ava_xray") else Notification.Builder(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return builder.setSmallIcon(R.drawable.ic_notice_xray)
-            .setContentTitle("avaclient · Xray")
+            .setContentTitle("AvaRoute · Xray")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOnlyAlertOnce(true).setShowWhen(false)
@@ -393,7 +393,7 @@ open class XrayVpnService : VpnService() {
                 LibXray.setDNS(protector, "$dns:53")
                 dnsConfigured = true
             }
-            val device = try { options.apply(Builder().setSession("avaTUN Xray")).establish() }
+            val device = try { options.apply(Builder().setSession("AvaRoute Xray")).establish() }
                 catch (_: android.content.pm.PackageManager.NameNotFoundException) { return "E_XRAY_OPTIONS" }
             if (device == null) return "E_XRAY_CONSENT"
             tun = device

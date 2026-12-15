@@ -1,6 +1,6 @@
 {
-  "name": "avatun-mobile",
-  "version": "1.2.0",
+  "name": "avaroute",
+  "version": "1.5.4",
   "private": true,
   "main": "index.js",
   "scripts": {

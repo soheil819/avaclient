@@ -196,7 +196,7 @@ class OpenVpnVpnService : VpnService() {
             "reconnecting" -> strings.reconnecting
             else -> strings.active
         }
-        return n.setContentTitle("avaclient · OpenVPN").setContentText(desc)
+        return n.setContentTitle("AvaRoute · OpenVPN").setContentText(desc)
             .setSmallIcon(R.drawable.ic_notice_openvpn).setContentIntent(intent).setOngoing(true).build()
     }
 

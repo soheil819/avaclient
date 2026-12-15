@@ -2,7 +2,7 @@
 
 # AvaRoute: Android VPN, Split Tunneling & Proxy
 
-**English** · [فارسی](README.fa.md) · [Download APK](https://github.com/soheil819/avaclient/releases/latest)
+**English** · [فارسی](README.fa.md) · [Download APK](https://github.com/soheil819/avaroute/releases/latest)
 
 AvaRoute (formerly Avaclient) is an open-source Android VPN and proxy client with per-app split tunneling, a built-in SOCKS5 and HTTP proxy, and optional mobile management for [AvaMeshSystem](https://github.com/soheil819/avameshsystem). Use your own VPN or proxy configuration, or sign in to a compatible AvaMeshSystem panel you operate. No VPN accounts, subscriptions, or relay servers are included.
 
@@ -31,7 +31,7 @@ AvaRoute (formerly Avaclient) is an open-source Android VPN and proxy client wit
 
 ## Install on Android
 
-1. Download a matching APK or the universal APK from [GitHub Releases](https://github.com/soheil819/avaclient/releases/latest). Android 7.0 (API 24) or newer is required; individual engines can have additional requirements.
+1. Download a matching APK or the universal APK from [GitHub Releases](https://github.com/soheil819/avaroute/releases/latest). Android 7.0 (API 24) or newer is required; individual engines can have additional requirements.
 2. Open AvaRoute and import a profile or HTTPS subscription from a provider you trust. Choose a supported connection and accept Android's VPN prompt.
 3. For per-app routing or the loopback proxy, open settings in the app. For panel administration, open **Manager** and sign in to your AvaMeshSystem instance.
 
@@ -41,7 +41,7 @@ AvaRoute (formerly Avaclient) is an open-source Android VPN and proxy client wit
 
 **Can I use AvaRoute without an AvaMeshSystem panel?** Yes. Bring a compatible VPN configuration or proxy subscription. The panel is only needed for server and mesh management.
 
-**Do older APKs still say Avaclient?** Yes. Existing releases keep their original names. The Android package and repository URL stay the same so existing installations and downloads keep working.
+**Do older APKs still say Avaclient?** Yes. Existing releases keep their original names. If your installed version is v1.5.3 or older, download the AvaRoute APK once from the new Releases page and install it over the old app without uninstalling. The Android package and signing identity stay the same.
 
 ## Build from source
 
@@ -70,7 +70,7 @@ the user's profiles have been safely accounted for.
 
 ## License and security
 
-The [MIT license](LICENSE) covers original Avaclient files only. Vendored source,
+The [MIT license](LICENSE) covers original AvaRoute files only. Vendored source,
 engines, fonts and data retain their terms. See [Third-party notices](THIRD_PARTY_NOTICES.md).
 Do not file real configurations, tokens, private URLs or credentials in public
 issues. See the [security policy](SECURITY.md) for reporting instructions.

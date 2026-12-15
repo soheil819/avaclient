@@ -107,7 +107,7 @@ class JustDnsVpnService : VpnService() {
                                 controllerRegistered = true
                             }
                             // No default route. IPv6 and all non-DNS destinations remain on the device network.
-                            val device = Builder().setSession("avaclient Just DNS").setMtu(1500)
+                            val device = Builder().setSession("AvaRoute Just DNS").setMtu(1500)
                                 .addAddress(JustDnsVpn.TUN_ADDRESS, 32)
                                 .addDnsServer(JustDnsVpn.DNS_ADDRESS)
                                 .addRoute(JustDnsVpn.DNS_ADDRESS, 32)
@@ -158,7 +158,7 @@ class JustDnsVpnService : VpnService() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val off = PendingIntent.getService(this, 0, Intent(this, JustDnsVpnService::class.java).setAction(JustDnsVpn.STOP), PendingIntent.FLAG_IMMUTABLE)
         val strings = AvaAppLanguage.read(this)
-        return builder.setSmallIcon(R.drawable.ic_notice_just_dns).setContentTitle("avaclient · Just DNS")
+        return builder.setSmallIcon(R.drawable.ic_notice_just_dns).setContentTitle("AvaRoute · Just DNS")
             .setContentText(if (connected) resolver else strings.connecting)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), strings.disconnect, off).build()).build()

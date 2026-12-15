@@ -68,10 +68,10 @@ private class AvaUpdateModule(private val context: ReactApplicationContext) : Re
 
     private fun active(block: (android.app.Activity) -> Unit, promise: Promise) {
         val activity = context.currentActivity
-        if (activity == null) { promise.reject("E_INACTIVE", "Open Avaclient first."); return }
+        if (activity == null) { promise.reject("E_INACTIVE", "Open AvaRoute first."); return }
         activity.runOnUiThread {
             if (activity.isFinishing || activity.isDestroyed || context.currentActivity !== activity) {
-                promise.reject("E_INACTIVE", "Open Avaclient first.")
+                promise.reject("E_INACTIVE", "Open AvaRoute first.")
             } else {
                 try { block(activity) }
                 catch (_: Exception) { promise.reject("E_ACTION", "Android could not open this action.") }
@@ -82,8 +82,8 @@ private class AvaUpdateModule(private val context: ReactApplicationContext) : Re
     private fun launch(promise: Promise, block: () -> Unit) {
         worker.execute {
             try { block() }
-            catch (e: UpdateFailure) { promise.reject(e.code, "Unable to complete the Avaclient update.") }
-            catch (_: Exception) { promise.reject("E_UPDATE_NETWORK", "Avaclient update unavailable.") }
+            catch (e: UpdateFailure) { promise.reject(e.code, "Unable to complete the AvaRoute update.") }
+            catch (_: Exception) { promise.reject("E_UPDATE_NETWORK", "AvaRoute update unavailable.") }
         }
     }
 
@@ -162,7 +162,7 @@ private class AvaUpdateModule(private val context: ReactApplicationContext) : Re
             @Suppress("DEPRECATION") // The standard confirmation UI, including Play Protect, remains in charge.
             val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
-                clipData = ClipData.newRawUri("Avaclient update", apkUri)
+                clipData = ClipData.newRawUri("AvaRoute update", apkUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             @Suppress("DEPRECATION")
@@ -222,7 +222,7 @@ private class AvaUpdateModule(private val context: ReactApplicationContext) : Re
             connectTimeout = 12_000
             readTimeout = 15_000
             setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "Avaclient-Updates")
+            setRequestProperty("User-Agent", "AvaRoute-Updates")
             if (api) {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("X-GitHub-Api-Version", "2022-11-28")

@@ -8,7 +8,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.1.12297006}"
 export GOTOOLCHAIN=go1.27.4 GOMAXPROCS="${GOMAXPROCS:-2}"
 go version | grep -q 'go1.27.4 '
-w=$(mktemp -d "${TMPDIR:-/tmp}/avaclient-native.XXXXXX")
+w=$(mktemp -d "${TMPDIR:-/tmp}/avaroute-native.XXXXXX")
 echo "Native build workspace: $w"
 export AVACLIENT_NATIVE_WORK="$w"
 export GOBIN="$w/bin"

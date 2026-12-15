@@ -1,4 +1,4 @@
-module avaclient/mmdssh
+module avaroute/mmdssh
 
 go 1.26.0
 

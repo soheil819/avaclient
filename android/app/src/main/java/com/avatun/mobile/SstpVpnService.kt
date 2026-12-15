@@ -165,7 +165,7 @@ class SstpVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, "ava_sstp")
             else @Suppress("DEPRECATION") Notification.Builder(this)
-        return notification.setContentTitle("avaclient · SSTP")
+        return notification.setContentTitle("AvaRoute · SSTP")
             .setContentText(AvaAppLanguage.read(this).let { if (connected) it.active else it.connecting })
             .setSmallIcon(R.drawable.ic_notice_sstp).setContentIntent(intent).setOngoing(true).build()
     }

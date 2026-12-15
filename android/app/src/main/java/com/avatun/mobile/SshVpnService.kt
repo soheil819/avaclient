@@ -123,7 +123,7 @@ class SshVpnService : VpnService() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
         val pending = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(28178, builder.setSmallIcon(R.drawable.ic_notice_ssh)
-            .setContentTitle("avaclient · SSH VPN").setContentText(AvaAppLanguage.read(this).ssh)
+            .setContentTitle("AvaRoute · SSH VPN").setContentText(AvaAppLanguage.read(this).ssh)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pending).build())
         main.postDelayed({ if (state == "disconnected") stopSelf(startId) }, 8000L)
         return START_NOT_STICKY

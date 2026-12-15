@@ -222,7 +222,7 @@ class AnyConnectVpnService : VpnService() {
             "reconnecting" -> strings.reconnecting
             else -> traffic ?: strings.measuring
         }
-        return n.setContentTitle("avaclient · Cisco AnyConnect").setContentText(description)
+        return n.setContentTitle("AvaRoute · Cisco AnyConnect").setContentText(description)
             .setStyle(Notification.BigTextStyle().bigText(description))
             .setSmallIcon(R.drawable.ic_notice_anyconnect).setContentIntent(intent)
             .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(true).build()

@@ -1,13 +1,13 @@
 {
   "expo": {
     "name": "AvaRoute",
-    "slug": "avatun-mobile",
-    "version": "1.5.3",
+    "slug": "avaroute",
+    "version": "1.5.4",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.avatun.mobile",
-      "versionCode": 12
+      "versionCode": 13
     },
     "plugins": [
       "expo-font"

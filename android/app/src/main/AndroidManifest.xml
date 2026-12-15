@@ -36,7 +36,7 @@
     <receiver android:name=".AdminOutageBootReceiver" android:exported="false">
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
     </receiver>
-    <service android:name=".QuickVpnTile" android:label="avaclient" android:icon="@drawable/ic_quick_vpn"
+    <service android:name=".QuickVpnTile" android:label="@string/app_name" android:icon="@drawable/ic_quick_vpn"
         android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
       <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>

@@ -8,7 +8,7 @@ package main
 import "C"
 
 import (
-	"avaclient/mmdssh"
+	"avaroute/mmdssh"
 	"sync"
 	"sync/atomic"
 	"unsafe"

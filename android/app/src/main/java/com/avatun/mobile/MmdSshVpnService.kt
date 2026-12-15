@@ -138,11 +138,11 @@ class MmdSshVpnService : VpnService() {
         val channel = "ava_mmd_ssh_vpn"
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26)
-            nm.createNotificationChannel(NotificationChannel(channel, "AvaClient MMD SSH VPN", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(channel, "AvaRoute MMD SSH VPN", NotificationManager.IMPORTANCE_LOW))
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
         val pending = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(28188, builder.setSmallIcon(R.drawable.ic_notice_ssh)
-            .setContentTitle("AvaClient · MMD SSH").setContentText(AvaAppLanguage.read(this).ssh)
+            .setContentTitle("AvaRoute · MMD SSH").setContentText(AvaAppLanguage.read(this).ssh)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pending).build())
         main.postDelayed({ if (state == "disconnected") stopSelf(startId) }, 8000L)
         return START_NOT_STICKY
@@ -212,7 +212,7 @@ class MmdSshVpnService : VpnService() {
         if (port !in 1..65535) return "E_MMD_SSH_NETWORK"
         if (!valid(token)) return "E_MMD_SSH_CANCELLED"
         return try {
-            val builder = Builder().setSession("AvaClient MMD SSH").setMtu(1400).setBlocking(false)
+            val builder = Builder().setSession("AvaRoute MMD SSH").setMtu(1400).setBlocking(false)
                 .setUnderlyingNetworks(arrayOf(network))
                 .addAddress("172.29.231.1", 30).addRoute("0.0.0.0", 0)
                 .addAddress("fd93:b042:79dd::1", 126).addRoute("::", 0)

@@ -3,9 +3,9 @@ package com.avatun.mobile
 import java.net.URI
 import org.json.JSONObject
 
-/** Only a stable, strictly newer release of the fixed public Avaclient repository. */
+/** Only a stable, strictly newer release of the fixed public AvaRoute repository. */
 internal object AvaReleasePolicy {
-    const val REPO = "soheil819/avaclient"
+    const val REPO = "soheil819/avaroute"
     const val RELEASES = "https://github.com/$REPO/releases"
     const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
     const val MAX_APK = 512L * 1024 * 1024
@@ -13,10 +13,10 @@ internal object AvaReleasePolicy {
     private val sha = Regex("sha256:([a-fA-F0-9]{64})")
     private val cdn = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
     private val filenameForAbi = mapOf(
-        "arm64-v8a" to "Avaclient-ARM64.apk",
-        "armeabi-v7a" to "Avaclient-ARM.apk",
-        "x86_64" to "Avaclient-X86_64.apk",
-        "x86" to "Avaclient-X86.apk"
+        "arm64-v8a" to "AvaRoute-ARM64.apk",
+        "armeabi-v7a" to "AvaRoute-ARM.apk",
+        "x86_64" to "AvaRoute-X86_64.apk",
+        "x86" to "AvaRoute-X86.apk"
     )
 
     data class Version(val major: Int, val minor: Int, val patch: Int) : Comparable<Version> {
@@ -41,7 +41,7 @@ internal object AvaReleasePolicy {
         val next = version(tag)?.takeIf { it > current } ?: return null
         val rows = root.optJSONArray("assets")
         val preferred = abis.distinct().mapNotNull { abi -> filenameForAbi[abi]?.let { it to abi } } +
-            listOf<Pair<String, String?>>("Avaclient-Universal.apk" to null)
+            listOf<Pair<String, String?>>("AvaRoute-Universal.apk" to null)
         val asset = preferred.firstNotNullOfOrNull { (name, abi) ->
             val candidates = (0 until (rows?.length() ?: 0))
                 .mapNotNull { rows?.optJSONObject(it) }

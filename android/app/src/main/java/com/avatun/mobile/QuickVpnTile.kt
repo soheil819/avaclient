@@ -121,7 +121,7 @@ class QuickVpnTile : TileService() {
         val plan = QuickVpnTileState.plan(this)
         val connected = QuickVpnTileState.isRunning(this)
         val name = QuickVpnTileState.labels[QuickVpnTileState.active.takeIf { connected } ?: plan?.engine]
-        tile.label = if (Build.VERSION.SDK_INT >= 29 || name == null) "avaclient" else "avaclient · $name"
+        tile.label = if (Build.VERSION.SDK_INT >= 29 || name == null) "AvaRoute" else "AvaRoute · $name"
         if (Build.VERSION.SDK_INT >= 29) tile.subtitle = name ?: AvaAppLanguage.read(this).quickChoose
         tile.state = if (connected) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()

@@ -113,11 +113,11 @@ can also be selected. These are HTTP measurements, not ICMP.
 ## Android Quick Settings tile
 
 Short-press toggles the last available VPN in the background without opening an
-activity. Long-press opens avaclient. Android's normal one-time VPN authorization
+activity. Long-press opens AvaRoute. Android's normal one-time VPN authorization
 must already have been granted. Just DNS, saved OpenVPN/AnyConnect, an authorized
 linked WireGuard file, and the last saved Xray selection with matching options
 can reconnect in the background. A missing or changed profile never falls back
 to a different route; the tile asks the user to open the app instead. After an
 upgrade, Xray needs one successful manual connection to record its exact options.
 Verified on Android API 35: real Quick Settings click connected and disconnected
-Just DNS without foregrounding avaclient; a long-press opened it without changing VPN state.
+Just DNS without foregrounding AvaRoute; a long-press opened it without changing VPN state.
