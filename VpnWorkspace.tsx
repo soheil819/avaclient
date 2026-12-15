@@ -1273,7 +1273,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
     {engine === 'anyconnect' && !!ocNotice && <Text style={styles.note} accessibilityLiveRegion="polite">{ocNotice}</Text>}
   </>;
   const vpnToolbar=<View style={[styles.topRow,styles.toolbar]}>
-      <View style={styles.brandLockup}><Image source={require('./assets/avatun-logo.png')} accessible={false} style={[styles.brandMark,compactToolbar && {width:28,height:28}]} /><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.82} style={styles.brand}>avaclient</Text></View>
+      <View style={styles.brandLockup}><Image source={require('./assets/avatun-logo.png')} accessible={false} style={[styles.brandMark,compactToolbar && {width:28,height:28}]} /><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.82} style={styles.brand}>AvaRoute</Text></View>
       <View style={styles.toolbarActions}>
         {!!native.xray && <>
           <Pressable testID="ava-quick-add" accessibilityRole="button" accessibilityLabel={tx('افزودن لینک یا اشتراک','Add link or subscription')}

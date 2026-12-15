@@ -1626,7 +1626,7 @@ function AppHeader({ language, baseUrl, panelLabel, brandSubtitle, runtimeVersio
       <View style={[styles.headerBrand,rtl&&styles.rtl]}>
         <Image source={require('./assets/avatun-logo.png')} accessible={false} style={{width:32,height:32,borderRadius:9}} />
         <View style={styles.grow}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.75} style={[styles.brand,alignment,{color:palette.ink}]}>avaclient</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.75} style={[styles.brand,alignment,{color:palette.ink}]}>AvaRoute</Text>
           {!baseUrl&&!compact&&<Text numberOfLines={1} style={[styles.muted,alignment,{color:palette.muted}]}>{brandSubtitle}</Text>}
         </View>
       </View>

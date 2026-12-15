@@ -124,7 +124,7 @@ function Action({name, onPress, disabled, palette}: {
 export function AvaAppUpdateBanner({updater,language,palette,onView}: DisplayProps & {onView:()=>void}) {
   if (!updater.banner || !updater.release) return null;
   const rtl = isRtlLanguage(language);
-  const label = ui(language, 'نسخهٔ جدید آواکلاینت موجود است', 'A new Avaclient version is available');
+  const label = ui(language, 'نسخهٔ جدید آواروت موجود است', 'A new AvaRoute version is available');
   return <View style={[styles.banner,{backgroundColor:palette.panel,borderColor:palette.line,borderRadius:palette.surfaceRadius}]}>
     <Text accessibilityLiveRegion="polite" style={[styles.text,{color:palette.ink},rtl&&styles.rtl]}>{label}</Text>
     <View style={[styles.row,rtl&&styles.rowRtl]}>
@@ -152,8 +152,8 @@ export function AvaAppUpdateSettings({updater,language,palette}: DisplayProps) {
     checking: tr('در حال بررسی GitHub…', 'Checking GitHub…'),
     none: tr('نسخهٔ پایدار جدیدتری پیدا نشد.', 'No newer stable release was found.'),
     downloading: tr('در حال دانلود و بررسی فایل…', 'Downloading and verifying…'),
-    ready: tr('فایل تأیید شد. نصب اتصال فعال آواکلاینت را قطع می‌کند.', 'APK verified. Updating interrupts an active Avaclient connection.'),
-    permission: tr('اگر می‌خواهی نصب کنی، اجازهٔ نصب را برای آواکلاینت در تنظیمات اندروید فعال کن و برگرد.', 'To install, allow Avaclient to install apps in Android settings, then return.'),
+    ready: tr('فایل تأیید شد. نصب اتصال فعال آواروت را قطع می‌کند.', 'APK verified. Updating interrupts an active AvaRoute connection.'),
+    permission: tr('اگر می‌خواهی نصب کنی، اجازهٔ نصب را برای آواروت در تنظیمات اندروید فعال کن و برگرد.', 'To install, allow AvaRoute to install apps in Android settings, then return.'),
     opening: tr('در حال باز کردن نصب‌کنندهٔ اندروید…', 'Opening the Android installer…'),
     opened: tr('برای تکمیل نصب، تأیید اندروید لازم است.', 'Confirm in Android to finish installing.'),
     error: errors[updater.errorCode] || tr('فعلاً به‌روزرسانی در دسترس نیست؛ بعداً دوباره بررسی کن.', 'Could not check or download the update. Try again later.'),

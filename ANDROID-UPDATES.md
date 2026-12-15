@@ -1,6 +1,8 @@
-# GitHub updates in Avaclient for Android
+# GitHub updates in AvaRoute for Android
 
 This source supports a **direct-distribution release** installed from GitHub.
+AvaRoute is the display name. Keep the existing repository URL, Android package
+and legacy APK filenames for compatibility with installed Avaclient releases.
 Opt in with `cd android && ./gradlew :app:assembleRelease -PavaDirectUpdates=true`
 (add architecture, reproducible native build and protected signing options for the
 release you are preparing). The default build has no GitHub updater or APK installer

@@ -1,10 +1,10 @@
-<img src="assets/avatun-logo.png" alt="Avaclient Android VPN and proxy client logo" width="104">
+<img src="assets/avatun-logo.png" alt="AvaRoute logo, Android VPN with per-app split tunneling and SOCKS5 proxy" width="104">
 
-# Avaclient: Android VPN, proxy and AvaMeshSystem manager
+# AvaRoute: Android VPN, Split Tunneling & Proxy
 
 **English** · [فارسی](README.fa.md) · [Download APK](https://github.com/soheil819/avaclient/releases/latest)
 
-Avaclient is an open-source Android VPN and proxy client with per-app split tunneling, a built-in SOCKS5 and HTTP proxy, and optional mobile management for [AvaMeshSystem](https://github.com/soheil819/avameshsystem). Use your own VPN or proxy configuration, or sign in to a compatible AvaMeshSystem panel you operate. No VPN accounts, subscriptions, or relay servers are included.
+AvaRoute (formerly Avaclient) is an open-source Android VPN and proxy client with per-app split tunneling, a built-in SOCKS5 and HTTP proxy, and optional mobile management for [AvaMeshSystem](https://github.com/soheil819/avameshsystem). Use your own VPN or proxy configuration, or sign in to a compatible AvaMeshSystem panel you operate. No VPN accounts, subscriptions, or relay servers are included.
 
 ## Supported VPN and proxy protocols
 
@@ -32,8 +32,16 @@ Avaclient is an open-source Android VPN and proxy client with per-app split tunn
 ## Install on Android
 
 1. Download a matching APK or the universal APK from [GitHub Releases](https://github.com/soheil819/avaclient/releases/latest). Android 7.0 (API 24) or newer is required; individual engines can have additional requirements.
-2. Open Avaclient and import a profile or HTTPS subscription from a provider you trust. Choose a supported connection and accept Android's VPN prompt.
+2. Open AvaRoute and import a profile or HTTPS subscription from a provider you trust. Choose a supported connection and accept Android's VPN prompt.
 3. For per-app routing or the loopback proxy, open settings in the app. For panel administration, open **Manager** and sign in to your AvaMeshSystem instance.
+
+## Frequently asked questions
+
+**Can I use a VPN for only one Android app?** Yes. On a compatible engine, choose per-app split tunneling and include just that app.
+
+**Can I use AvaRoute without an AvaMeshSystem panel?** Yes. Bring a compatible VPN configuration or proxy subscription. The panel is only needed for server and mesh management.
+
+**Do older APKs still say Avaclient?** Yes. Existing releases keep their original names. The Android package and repository URL stay the same so existing installations and downloads keep working.
 
 ## Build from source
 
