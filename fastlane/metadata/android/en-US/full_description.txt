@@ -1,0 +1,9 @@
+AvaRoute is an open-source Android client for connecting to your own VPN and proxy profiles. It does not provide VPN accounts, subscriptions, or servers.
+
+• Choose which apps use the VPN on compatible engines. Route all apps, route only selected apps, or exclude selected apps.
+• Use the built-in local SOCKS5 and HTTP proxy with compatible apps.
+• Import compatible profiles and subscriptions, organize your connections, and switch between servers.
+• Manage an existing AvaMeshSystem installation from the app.
+• Use WireGuard, AmneziaWG, OpenVPN, AnyConnect via OpenConnect, IKEv2, SSTP, SSH VPN, or DNS-only mode. Supported proxy profiles include VLESS, VMess, Trojan, Shadowsocks, SOCKS5, and Hysteria2. Features vary by engine.
+
+The interface is available in English, Persian, and other languages.

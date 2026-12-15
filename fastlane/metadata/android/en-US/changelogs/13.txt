@@ -1,0 +1,1 @@
+Renamed the app to AvaRoute and updated the interface branding and project links. The Android package name is unchanged.
