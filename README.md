@@ -1,11 +1,41 @@
-# Avaclient for Android
+<img src="assets/avatun-logo.png" alt="Avaclient Android VPN and proxy client logo" width="104">
 
-Avaclient is an Android VPN client and an optional frontend for an independently
-operated AvaMeshSystem panel. It does not bundle VPN accounts, subscriptions,
-private credentials, or traffic relay servers. Import a profile from a provider
-you trust. Protocol names identify interoperability and do not imply endorsement.
+# Avaclient: Android VPN, proxy and AvaMeshSystem manager
 
-## Build from this checkout
+**English** · [فارسی](README.fa.md) · [Download APK](https://github.com/soheil819/avaclient/releases/latest)
+
+Avaclient is an open-source Android VPN and proxy client with per-app split tunneling, a built-in SOCKS5 and HTTP proxy, and optional mobile management for [AvaMeshSystem](https://github.com/soheil819/avameshsystem). Use your own VPN or proxy configuration, or sign in to a compatible AvaMeshSystem panel you operate. No VPN accounts, subscriptions, or relay servers are included.
+
+## Supported VPN and proxy protocols
+
+| Engine | Supported protocols and profiles |
+| --- | --- |
+| **Xray / V2Ray-compatible profiles** | VLESS, VMess, Trojan, Shadowsocks (SS), SOCKS/SOCKS5 and Hysteria2 (Hy2). Compatible profiles can use TLS or REALITY and transports such as XHTTP/SplitHTTP, TCP/RAW, WebSocket, gRPC, HTTP Upgrade, HTTP/2 and mKCP. The supported combinations depend on the protocol and profile. |
+| **WireGuard and AmneziaWG** | Separate native engines for their respective configuration files. Use the profile that matches the server. |
+| **OpenVPN** | Compatible self-contained TUN `.ovpn` profiles. TAP is not supported. |
+| **AnyConnect via OpenConnect** | Compatible Cisco AnyConnect gateways using CSTP over HTTPS. This client does not use Cisco's SDK; browser SSO and client-certificate login are not supported. |
+| **IKEv2/IPsec** | Android's native IKEv2 support with EAP-MSCHAPv2 and standard certificate validation, on supported devices. Legacy L2TP/IPsec is not supported. |
+| **SSTP** | SSTP over TLS with certificate validation. |
+| **SSH VPN** | IP tunneling via OpenSSH TUN with SSH host-key verification. Compatible MMD subscriptions can also supply a separate SSH connection type. |
+
+**Just DNS** is a separate DNS-only mode. It is not a full VPN or a traffic relay. Protocol availability varies by device, app build, and server configuration.
+
+## Key features
+
+- **Per-app split tunneling:** Route all apps, only selected apps, or all apps except the ones you select, with compatible engines. For Xray, also set direct, proxy or blocked routes by domain or IP.
+- **Built-in local proxy:** Use configurable SOCKS5 and HTTP/HTTP CONNECT ports at `127.0.0.1` for apps that accept a proxy. The listeners are for this device, not for sharing a proxy over the LAN.
+- **Profile and subscription import:** Paste a share link, load an HTTPS subscription, import compatible Xray outbound JSON, or scan a QR code. Save profiles locally and export a profile as a QR code when appropriate.
+- **Connection tools:** Measure HTTP latency for a profile or a compatible subscription list, view traffic statistics, and toggle supported saved connections from Android Quick Settings.
+- **AvaMeshSystem management:** Open the **Manager** to view servers, resources, mesh topology and link health. Depending on your role and panel version, manage server tunnels, HAProxy TCP port forwards, proxy lines and admin accounts from Android. A compatible panel and authorized login are required; the VPN client itself does not require the panel.
+- **Interface:** Switch between light and dark appearance, and use the app in Persian, English, Turkish, Luri, Kurdish, Russian or Simplified Chinese.
+
+## Install on Android
+
+1. Download a matching APK or the universal APK from [GitHub Releases](https://github.com/soheil819/avaclient/releases/latest). Android 7.0 (API 24) or newer is required; individual engines can have additional requirements.
+2. Open Avaclient and import a profile or HTTPS subscription from a provider you trust. Choose a supported connection and accept Android's VPN prompt.
+3. For per-app routing or the loopback proxy, open settings in the app. For panel administration, open **Manager** and sign in to your AvaMeshSystem instance.
+
+## Build from source
 
 Requirements: Node.js 24 and npm, JDK 17, Android SDK platform 36, Build
 Tools 36.0.0, NDK 27.1.12297006 and CMake 3.22.1. Supported app ABIs are
@@ -32,11 +62,10 @@ the user's profiles have been safely accounted for.
 
 ## License and security
 
-The proposed MIT license covers original Avaclient files only. Vendored source,
+The [MIT license](LICENSE) covers original Avaclient files only. Vendored source,
 engines, fonts and data retain their terms. See [Third-party notices](THIRD_PARTY_NOTICES.md).
 Do not file real configurations, tokens, private URLs or credentials in public
-issues. This checkout is a release candidate, not an assurance of store approval
-or a substitute for validating source correspondence before distributing APKs.
+issues. See the [security policy](SECURITY.md) for reporting instructions.
 
 ## GitHub updates
 
