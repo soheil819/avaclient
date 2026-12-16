@@ -35,6 +35,7 @@ internal class XrayLibraryStore(context: Context) {
         val provider = if (kind != "subscription") null else {
             val url = source.toHttpUrlOrNull()
             when {
+                url != null && !url.isHttps && (avaMmdPath.matches(url.encodedPath) || avaPath.matches(url.encodedPath)) -> "regular"
                 url?.encodedQuery != null -> "regular"
                 url != null && avaMmdPath.matches(url.encodedPath) -> "ava_mmd"
                 url != null && avaPath.matches(url.encodedPath) -> "ava"
@@ -361,8 +362,11 @@ internal class XrayLibraryStore(context: Context) {
                 kind == "subscription" -> {
                     val raw = URI(value)
                     val url = value.toHttpUrlOrNull()
-                    raw.scheme == "https" && raw.rawUserInfo == null &&
-                        url != null && url.isHttps && url.fragment == null &&
+                    val avaWrapperPath = url != null &&
+                        (avaMmdPath.matches(url.encodedPath) || avaPath.matches(url.encodedPath))
+                    raw.scheme?.lowercase(java.util.Locale.ROOT) in setOf("http", "https") && raw.rawUserInfo == null &&
+                        url != null && url.fragment == null &&
+                        (!avaWrapperPath || (url.isHttps && url.query == null)) &&
                         url.username.isEmpty() && url.password.isEmpty() &&
                         value.none { it.isWhitespace() || unsafeText(it) }
                 }

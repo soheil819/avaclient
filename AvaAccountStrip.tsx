@@ -4,10 +4,9 @@ import Svg,{Path} from 'react-native-svg';
 import type {ActiveLayoutPalette} from './AvaTheme';
 import type {AppLanguage} from './AppLanguage';
 import {formatLocale,isRtlLanguage} from './AppLanguage';
-import AvaRenewalPanel from './AvaRenewalPanel';
 import {Text} from './AvaText';
 import {ordinarySubscriptionUsage} from './OrdinarySubscriptionUsage';
-import {isAvaIssuedLink,isAvaMmdLink,queryAvaAccount,remainingAvaAccount,type AvaAccount} from './AvaServiceAccount';
+import {isAvaIssuedLink,queryAvaAccount,remainingAvaAccount,type AvaAccount} from './AvaServiceAccount';
 
 const art={
   service:'M12 2.8 20 6v5.5c0 3.9-2.7 7.3-8 9.7-5.3-2.4-8-5.8-8-9.7V6L12 2.8ZM8.5 12l2.4 2.4 4.7-4.9',
@@ -109,7 +108,6 @@ export default function AvaAccountStrip({url,language,palette,ordinary}:{
         <ActivityIndicator size="small" color={palette.accent}/>
         <Text style={[styles.label,{color:palette.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{looking}</Text>
       </View>:null}
-      {!readOnly&&!!account&&(!!account.billing||!isAvaMmdLink(url))&&<AvaRenewalPanel key={url} url={url} language={language} palette={palette}/>}
     </View>
   </View>;
 }

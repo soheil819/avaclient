@@ -17,6 +17,7 @@ const auth='a'.repeat(43);
 const sub='https://sub.example.test/feed?account=synthetic';
 const expected=[
  [sub,'subscription','regular'],
+ ['http://plain-panel.example.test:8080/sub/synthetic','subscription','regular'],
  ['https://panel.example.test:8765/ava/sub/'+auth,'subscription','ava'],
  ['https://panel.example.test:8765/ava/mmd/sub/'+auth,'subscription','ava_mmd'],
  ['https://mmd.example.test/sub/synthetic','subscription','regular'],
@@ -31,7 +32,7 @@ for(const [raw,kind,provider] of expected){
  assert.equal(value?.provider,provider);
 }
 assert.equal(classifyQuickImport('HTTPS://panel.example.test/ava/sub/'+auth)?.provider,'ava');
-for(const raw of ['http://test.example/sub','https://user@host.test/sub','https://test:65536/sub',
+for(const raw of ['http://panel.example.test/ava/sub/'+auth,'https://user@host.test/sub','https://test:65536/sub',
  'https://panel.example.test/ava/sub/too-short','https://panel.example.test/ava/mmd/sub/'+auth+'?q=1',
  'https://panel.example.test/ava/sub/'+auth+'#fragment','vless://','invalid',
  'https://test.example/feed\u202e', 'https://test.example/sub\n/other'])assert.equal(classifyQuickImport(raw),null);

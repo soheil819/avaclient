@@ -152,7 +152,7 @@ function ProtocolCard({item, palette, rtl, selection, selectedLabel, unavailable
   const neon = palette.isNeon;
   const selected = !!item.selected;
   const disabled = !!item.disabled || item.available === false;
-  const subtitle = item.available === false ? (item.hint||unavailableLabel) : selected ? selectedLabel : item.subtitle;
+  const subtitle = item.available === false ? (item.hint||unavailableLabel) : item.subtitle;
   const {base, border: baseBorder} = protocolCardSurface(palette, selected);
   const line = focused ? palette.accent : baseBorder;
   const iconColor = neon ? (selected ? palette.accent : blend(palette.muted,palette.accent,0.34)) : palette.accent;
@@ -182,12 +182,12 @@ function ProtocolCard({item, palette, rtl, selection, selectedLabel, unavailable
     <Icon id={item.id} color={iconColor} size={square ? 34 : 40} />
     <Text accessible={false} style={[styles.title,square&&styles.squareTitle,{color:palette.ink},item.id==='ikev2'&&{fontFamily:'sans-serif'}]} numberOfLines={2}>{item.title}</Text>
     <View pointerEvents="none" style={[styles.subtitleRow,{flexDirection:rtl ? 'row-reverse' : 'row'}]}>
-      <Text accessible={false} numberOfLines={square?1:2} style={[styles.subtitle,{color:selected && item.available !== false ? palette.accent : palette.muted,fontWeight:selected && item.available !== false ? '700' : '400',writingDirection:rtl ? 'rtl' : 'ltr'}]}>{subtitle}</Text>
+      <Text accessible={false} numberOfLines={item.available===false?2:square?1:2} style={[styles.subtitle,{color:selected && item.available !== false ? palette.accent : palette.muted,fontWeight:selected && item.available !== false ? '700' : '400',writingDirection:rtl ? 'rtl' : 'ltr'}]}>{subtitle}</Text>
     </View>
+    {!!item.extra && <Text accessible={false} numberOfLines={1} style={[styles.profileName,{color:palette.muted,writingDirection:'ltr'}]}>{item.extra}</Text>}
     {!!item.ping && pingColors && <View pointerEvents="none" style={[styles.pingPill,{backgroundColor:pingColors.bg,borderColor:pingColors.border}]}>
       <Text accessible={false} numberOfLines={1} style={[styles.pingText,{color:pingIsNumeric?getLatencyValueColor(palette,item.pingTone ?? 'good'):pingColors.text,writingDirection:pingIsNumeric?'ltr':rtl?'rtl':'ltr'}]}>{item.ping}</Text>
     </View>}
-    {!!item.extra && <Text accessible={false} numberOfLines={2} style={[styles.profileName,{color:palette.muted}]}>{item.extra}</Text>}
   </Pressable>;
 }
 

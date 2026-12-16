@@ -1,7 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Keyboard,Pressable,StyleSheet,View} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
-import AvaRenewalPanel from './AvaRenewalPanel';
 import {nativeQr} from './XrayQrPreview';
 import {isAvaIssuedLink as isLink,isAvaMmdLink,queryAvaAccount,type AvaAccount as Account,type AvaImportResult} from './AvaServiceAccount';
 import {ControlLabel,Text,TextInput} from './AvaText';
@@ -13,9 +12,7 @@ type Props={visible:boolean;language:AppLanguage;layoutTheme:LayoutTheme;colorSc
   importLink:(url:string,id?:string,afterScan?:boolean)=>Promise<AvaImportResult>};
 const translated:Record<string,[string,string]> = {
   active:['فعال','Active'],expired:['منقضی','Expired'],limited:['اتمام حجم','Quota reached'],disabled:['غیرفعال','Disabled'],
-  on_hold:['در انتظار شروع','On hold'],pending:['در انتظار تأیید مدیر','Waiting for manager approval'],
-  applying:['در حال اعمال','Applying'],review:['نیاز به بررسی مدیر','Manager review required'],
-  approved:['تمدید شد','Renewed'],rejected:['درخواست رد شد','Request declined'],
+  on_hold:['در انتظار شروع','On hold'],
 };
 export default function AvaServiceSettings({visible,language,layoutTheme,colorScheme,saved,loadSaved,importLink}:Props) {
   const [expanded,setExpanded]=useState(false),[link,setLink]=useState(''),[id,setId]=useState<string>(),[account,setAccount]=useState<Account|null>(null);
@@ -137,9 +134,7 @@ export default function AvaServiceSettings({visible,language,layoutTheme,colorSc
           ?t(account.first_connection_days+' روز از اولین اتصال',account.first_connection_days+' days from first connection')
           :expiry&&Number.isFinite(expiry.getTime())?expiry.toLocaleString(formatLocale(language))
           :account.expiry_unlimited===true?t('بدون انقضا','No expiry'):account.expiry_unlimited===false?t('نامشخص','Unknown'):t('نامشخص یا نامحدود','Unknown or unlimited'))}</Text>
-        {!!account.renewal&&<Text accessibilityLiveRegion="polite" style={text}>{t('تمدید: ','Renewal: ')+state(account.renewal)}</Text>}
         {action(t('دریافت کانفیگ‌ها','Import configurations'),()=>void importLink(link,id),busy,true)}
-        {(!isAvaMmdLink(link)||!!account.billing)&&<AvaRenewalPanel key={link} url={link} language={language} palette={palette}/>}
       </View>}
     </>}
   </View>;

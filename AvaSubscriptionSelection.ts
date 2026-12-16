@@ -54,9 +54,9 @@ export function subscriptionRowsForDisplay<Row extends SubscriptionSelectionRow>
   capabilities: Partial<Record<SubscriptionSelectionEngine, boolean>>,
   picker: boolean,
 ): {row: Row; i: number}[] {
-  return rows.map((row,i)=>({row,i})).filter(({row})=>
+  return rows.map((row,i)=>({row,i})).filter(({row}) =>
     !unsupportedConnectionKind(row.kind) &&
-    (!picker || selectSubscriptionDefault([row],capabilities)!==null));
+    (!picker || selectSubscriptionDefault([row], capabilities) !== null));
 }
 
 export function selectSubscriptionDefault<Row extends SubscriptionSelectionRow>(

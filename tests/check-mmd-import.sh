@@ -37,6 +37,12 @@ public final class Base64{
   }
 }
 JAVA
+cat > "$d/android/util/Log.java" <<'JAVA'
+package android.util;
+public final class Log {
+  public static int i(String tag,String message){return 0;}
+}
+JAVA
 cat > "$d/MixedCheck.java" <<'JAVA'
 import java.io.*;
 import java.net.*;
@@ -46,7 +52,6 @@ import java.util.*;
 import javax.net.ssl.*;
 import com.sun.net.httpserver.*;
 import com.avatun.mobile.XraySubscription;
-import org.json.JSONObject;
 
 public class MixedCheck {
   static String path="/sub/synthetic";
@@ -58,7 +63,6 @@ public class MixedCheck {
   static boolean broken=false;
   static boolean foreign=false;
   static int blocked=0;
-  static final List<String> billingRequests = new ArrayList<>();
   static void need(boolean b,String why){if(!b)throw new AssertionError(why);}
   static String card(String kind,int p){
     return "trojan://synthetic-password@"+host+":"+p+"#fixture-"+kind.replace("/","%2F")+"%20user=synthetic%20pass=synthetic-password";
@@ -71,14 +75,10 @@ public class MixedCheck {
   static void handler(HttpExchange e)throws IOException{
     String base="https://"+e.getRequestHeaders().getFirst("Host");
     String route=e.getRequestURI().getPath(), accept=e.getRequestHeaders().getFirst("Accept");
-    if(route.matches("/api/v1/ava-service/(?:mmd/)?customer")){
-      String auth=e.getRequestHeaders().getFirst("Authorization");
-      String token="Bearer "+(route.contains("/mmd/")?"A":"B").repeat(43);
-      need(token.equals(auth),"Authorization is scoped to the matching issued subscription");
-      String body=new String(e.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
-      billingRequests.add(route+" "+e.getRequestMethod()+" "+e.getRequestURI().getQuery()+" "+body);
-      e.getResponseHeaders().set("Content-Type","application/json");
-      send(e,200,"{}");
+    if(route.equals("/cross-host")||route.equals("/downgrade")){
+      e.getResponseHeaders().set("Location",route.equals("/cross-host")
+        ? base.replace("127.0.0.1","localhost")+path : base.replace("https:","http:")+path);
+      send(e,302,"");
     }else if(route.equals(path)&&accept.contains("text/html")){
       String d="<template id=\"subscription-data\" data-sid=\""+path.substring(path.lastIndexOf('/')+1)+"\" data-sub-url=\""+base+path+"\"></template>";
       for(String key:List.of("ovpn-7-udp","ovpn-7-tcp","wgc-5-0","awg-9-0")){
@@ -112,6 +112,23 @@ public class MixedCheck {
     s.setHttpsConfigurator(new HttpsConfigurator(tls));s.createContext("/",MixedCheck::handler);s.start();
     String link="https://127.0.0.1:"+s.getAddress().getPort()+path;
     try{
+      if(args.length>1){
+        var rows=XraySubscription.INSTANCE.fetch(link).getRows();
+        need(rows.stream().anyMatch(r->r.getKind().equals("OpenVPN UDP")),
+          "The same ordinary subscription origin can supply additional profiles with an untrusted certificate");
+        need(XraySubscription.INSTANCE.fetch(link).getRows().size()==rows.size(),"Refreshing uses the same policy");
+        for(String route:List.of("cross-host","downgrade")){
+          try{XraySubscription.INSTANCE.fetch(link.replace(path,"/"+route));throw new AssertionError("Unexpected redirect accepted");}
+          catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_REDIRECT"),"Redirect rejected: "+route);}
+        }
+        try{
+          XraySubscription.INSTANCE.fetch(link.replace(path,"/ava/mmd/sub/"+"A".repeat(43)));
+          throw new AssertionError("Legacy authenticated wrapper must not get the fallback");
+        }catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_TLS"),"Wrapper TLS remains verified");}
+        need(blocked==0,"No unrelated config requests");
+        System.out.println("Ordinary subscription certificate compatibility, refresh, and redirect isolation passed");
+        return;
+      }
       var direct=XraySubscription.INSTANCE.fetch(link);
       var rows=direct.getRows();
       need("upload=10;download=20;total=100;expire=0".equals(direct.getUsage()),"Only valid numeric account usage survives");
@@ -130,18 +147,6 @@ public class MixedCheck {
       path="/ava/mmd/sub/"+"A".repeat(43);
       String proxy="https://127.0.0.1:"+s.getAddress().getPort()+path;
       need(XraySubscription.INSTANCE.fetch(proxy).getRows().stream().map(XraySubscription.Row::getKind).toList().equals(kinds),"Opaque Ava facade uses identical protocol import");
-      String root=proxy.substring(0,proxy.lastIndexOf("/ava/mmd/sub/"));
-      XraySubscription.INSTANCE.avaService(proxy,null,"next-synthetic");
-      XraySubscription.INSTANCE.avaService(proxy,new JSONObject().put("action","invoice"),null);
-      XraySubscription.INSTANCE.avaService(proxy,new JSONObject().put("action","receipt"),null);
-      XraySubscription.INSTANCE.avaService(root+"/ava/sub/"+"B".repeat(43),null,null);
-      try{XraySubscription.INSTANCE.avaService(root+"/sub/synthetic",new JSONObject(),null);throw new AssertionError("Raw MMD must not carry bearer");}
-      catch(Throwable e){need(e instanceof XraySubscription.ImportError failure&&failure.getCode().equals("E_AVA_LINK"),"Non-Ava MMD rejected before HTTP");}
-      need(billingRequests.equals(List.of(
-        "/api/v1/ava-service/mmd/customer GET history_before=next-synthetic ",
-        "/api/v1/ava-service/mmd/customer POST null {\"action\":\"invoice\"}",
-        "/api/v1/ava-service/mmd/customer POST null {\"action\":\"receipt\"}",
-        "/api/v1/ava-service/customer GET null ")),"Provider-specific history and writes");
       link=proxy;
       foreign=true;
       var mismatched=XraySubscription.INSTANCE.fetch(link).getRows();
@@ -156,5 +161,7 @@ public class MixedCheck {
 JAVA
 "$j/keytool" -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 1 -storetype PKCS12 \
   -keystore "$d/fixture.p12" -storepass fixturepass -keypass fixturepass -dname CN=fixture.invalid -ext SAN=ip:127.0.0.1 >/dev/null 2>&1
-"$j/javac" --add-modules jdk.httpserver -d "$d" -cp "$cp" "$d/android/net/Uri.java" "$d/android/util/Base64.java" "$d/MixedCheck.java"
+"$j/javac" --add-modules jdk.httpserver -d "$d" -cp "$cp" "$d/android/net/Uri.java" "$d/android/util/Base64.java" "$d/android/util/Log.java" "$d/MixedCheck.java"
 "$j/java" --add-modules jdk.httpserver -Djavax.net.ssl.trustStore="$d/fixture.p12" -Djavax.net.ssl.trustStorePassword=fixturepass -cp "$cp" MixedCheck "$d/fixture.p12"
+
+"$j/java" --add-modules jdk.httpserver -cp "$cp" MixedCheck "$d/fixture.p12" untrusted

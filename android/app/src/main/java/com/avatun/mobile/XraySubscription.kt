@@ -3,12 +3,11 @@ package com.avatun.mobile
 import android.net.Uri
 import android.util.Base64
 import okhttp3.HttpUrl
+import okhttp3.Response
 import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -41,23 +40,37 @@ internal object XraySubscription {
     // Billing runs over the same tunneled route as subscription download. Avoid
     // carrying a stale TLS socket between the status poll and a payment action.
     private val avaCustomerClient = avaDownloadClient.newBuilder().build()
-    private val avaReceiptClient = avaCustomerClient.newBuilder()
-        .readTimeout(20, TimeUnit.SECONDS).writeTimeout(35, TimeUnit.SECONDS)
-        .callTimeout(50, TimeUnit.SECONDS).build()
     private val avaLinkPath = Regex("^/ava/sub/[A-Za-z0-9_-]{43}$")
     private val avaMmdLinkPath = Regex("^/ava/mmd/sub/[A-Za-z0-9_-]{43}$")
 
 
+    private fun isAvaWrapper(url: HttpUrl): Boolean =
+        url.query == null && (avaLinkPath.matches(url.encodedPath) || avaMmdLinkPath.matches(url.encodedPath))
+    private fun isAvaWrapperPath(url: HttpUrl): Boolean =
+        avaLinkPath.matches(url.encodedPath) || avaMmdLinkPath.matches(url.encodedPath)
+
+    private fun executeSubscriptionRequest(
+        request: Request,
+        verifiedClient: OkHttpClient,
+        timeoutMs: Long? = null,
+    ): Response {
+        return verifiedClient.newCall(request).apply {
+            timeoutMs?.let { timeout().timeout(it, TimeUnit.MILLISECONDS) }
+        }.execute()
+    }
+
     data class Row(val name: String, val kind: String, val profile: String?, val nativeConfig: String? = null)
     class ImportError(val code: String) : Exception()
 
-    private fun checkedUrl(value: String): HttpUrl {
+    private fun checkedUrl(value: String, allowHttp: Boolean = false): HttpUrl {
         val raw = value.trim()
         if (raw.length !in 10..8192 || raw.any(Char::isWhitespace)) throw ImportError("E_SUB_URL")
         val parsed = try { URI(raw) } catch (_: Exception) { throw ImportError("E_SUB_URL") }
         val url = raw.toHttpUrlOrNull() ?: throw ImportError("E_SUB_URL")
-        if (parsed.scheme != "https" || parsed.rawUserInfo != null || url.fragment != null ||
+        val allowedSchemes=if(allowHttp)setOf("http","https") else setOf("https")
+        if (parsed.scheme?.lowercase(java.util.Locale.ROOT) !in allowedSchemes || parsed.rawUserInfo != null || url.fragment != null ||
             url.username.isNotEmpty() || url.password.isNotEmpty()) throw ImportError("E_SUB_URL")
+        if (isAvaWrapperPath(url) && (!url.isHttps || url.query != null)) throw ImportError("E_AVA_LINK")
         return url
     }
 
@@ -83,7 +96,7 @@ internal object XraySubscription {
     }
 
     private fun download(value: String): Downloaded {
-        val original = checkedUrl(value)
+        val original = checkedUrl(value, allowHttp = true)
         var url = original
         try {
             repeat(3) { hop ->
@@ -92,11 +105,14 @@ internal object XraySubscription {
                     .header("Accept", "text/plain, application/json")
                     .header("Cache-Control", "no-store")
                     .build()
-                val next = client.newCall(request).execute().use { response ->
+                val next = executeSubscriptionRequest(request, client).use { response ->
                     if (response.code in setOf(301, 302, 303, 307, 308) && hop < 2) {
                         val target = response.header("Location")?.let(url::resolve)
-                        if (target == null || !target.isHttps || target.host != original.host ||
-                            target.port != original.port || target.username.isNotEmpty() ||
+                        val safeScheme = target?.isHttps == true || (target?.scheme=="http" && !original.isHttps)
+                        val safePort = target != null && (target.port == original.port ||
+                            (original.scheme=="http" && target.isHttps && target.port == 443))
+                        if (target == null || !safeScheme || target.host != original.host ||
+                            !safePort || target.username.isNotEmpty() ||
                             target.password.isNotEmpty() || target.fragment != null) throw ImportError("E_SUB_REDIRECT")
                         target
                     } else {
@@ -125,53 +141,41 @@ internal object XraySubscription {
         throw ImportError("E_SUB_REDIRECT")
     }
 
-    fun avaService(value: String, payload: JSONObject? = null, historyBefore: String? = null): String {
+    fun avaService(value: String): String {
         val link = checkedUrl(value)
         val mmd = avaMmdLinkPath.matches(link.encodedPath)
         if ((!mmd && !avaLinkPath.matches(link.encodedPath)) || link.query != null) throw ImportError("E_AVA_LINK")
         val token = link.pathSegments.last()
-        if (historyBefore != null && (payload != null || !Regex("^[A-Za-z0-9._~-]{1,160}$").matches(historyBefore)))
-            throw ImportError("E_AVA_INPUT")
         val customerPath = if (mmd) "/api/v1/ava-service/mmd/customer" else "/api/v1/ava-service/customer"
-        val target = link.newBuilder().encodedPath(customerPath).query(null)
-            .apply { if (historyBefore != null) addQueryParameter("history_before", historyBefore) }.build()
+        val target = link.newBuilder().encodedPath(customerPath).query(null).build()
         val request = Request.Builder().url(target)
             .header("Authorization", "Bearer " + token)
             .header("Accept", "application/json")
             .header("Cache-Control", "no-store")
             .header("Connection", "close")
-        if (payload != null) request.post(payload.toString().toRequestBody("application/json".toMediaType()))
-        val transport = if (payload?.optString("action") == "receipt") avaReceiptClient else avaCustomerClient
         val built = request.build()
-        val readOnly = payload == null
-        repeat(if (readOnly) 2 else 1) { attempt ->
-            val canRetry = readOnly && attempt == 0
+        repeat(2) { attempt ->
+            val canRetry = attempt == 0
             try {
-                transport.newCall(built).execute().use { response ->
+                avaCustomerClient.newCall(built).execute().use { response ->
                     if (response.code == 503 && canRetry) return@use
                     if (response.code == 404) throw ImportError("E_AVA_LINK")
                     if (!response.isSuccessful) throw ImportError(when (response.code) {
-                        400, 422 -> "E_AVA_INPUT"
-                        409 -> "E_AVA_CONFLICT"
-                        413 -> "E_AVA_RECEIPT_SIZE"
-                        429 -> "E_AVA_BUSY"
-                        503 -> if (readOnly) "E_AVA_BUSY" else "E_AVA_UNCERTAIN"
-                        500, 502, 504 -> if (readOnly) "E_AVA_REQUEST" else "E_AVA_UNCERTAIN"
+                        429, 503 -> "E_AVA_BUSY"
                         else -> "E_AVA_REQUEST"
                     })
-                    val malformed = if (readOnly) "E_AVA_REQUEST" else "E_AVA_UNCERTAIN"
                     if (response.header("Content-Type")?.substringBefore(';')?.lowercase() != "application/json")
-                        throw ImportError(malformed)
+                        throw ImportError("E_AVA_REQUEST")
                     val body = response.peekBody(32769).bytes()
-                    if (body.size > 32768) throw ImportError(malformed)
+                    if (body.size > 32768) throw ImportError("E_AVA_REQUEST")
                     return try { strictText(body) } catch (_: java.nio.charset.CharacterCodingException) {
-                        throw ImportError(malformed)
+                        throw ImportError("E_AVA_REQUEST")
                     }
                 }
             } catch (_: SSLException) {
                 throw ImportError("E_AVA_REQUEST")
             } catch (_: IOException) {
-                if (!canRetry) throw ImportError(if (readOnly) "E_AVA_REQUEST" else "E_AVA_UNCERTAIN")
+                if (!canRetry) throw ImportError("E_AVA_REQUEST")
             }
             if (canRetry) Thread.sleep(300)
         }
@@ -220,8 +224,7 @@ internal object XraySubscription {
             .header("User-Agent","Mozilla/5.0 (Android) AvaClient")
             .header("Cache-Control","no-store").header("Connection","close").build()
         return try{
-            avaDownloadClient.newCall(request).apply{timeout().timeout(timeoutMillis,TimeUnit.MILLISECONDS)}
-                .execute().use{response->
+            executeSubscriptionRequest(request,avaDownloadClient,timeoutMillis).use{response->
                     if(!response.isSuccessful)return null
                     val body=response.peekBody((limit+1).toLong()).bytes()
                     if(body.size>limit)return null
@@ -288,11 +291,311 @@ internal object XraySubscription {
         return profiles.ifEmpty{null}
     }
 
+    /** WG-Mate serves WireGuard in the subscription body but publishes OpenVPN profiles
+     * separately at /api/sub/{token}/openvpn.ovpn?n={serverIndex}. */
+    private fun wgMateImport(link:HttpUrl,raw:String):List<Row>? {
+        if (!Regex("^/sub/[A-Za-z0-9_-]{16,128}$").matches(link.encodedPath)) return null
+        val lines=mmdLines(raw)
+        if (lines.none { it.startsWith("wireguard://",true) }) return null
+        val htmlLink=link.newBuilder().removeAllQueryParameters("html").removeAllQueryParameters("view").build()
+        val html=readMmd(htmlLink,"text/html",MAX_BODY,5000L) ?: run {
+            android.util.Log.i("AvaSubImport","WG-Mate page unavailable")
+            return null
+        }
+        if (!Regex("(?is)<title[^>]*>\\s*WG-Mate\\s*\\|").containsMatchIn(html)) {
+            android.util.Log.i("AvaSubImport","WG-Mate title not recognized; bytes=${html.length}")
+            return null
+        }
+        val path="/api/sub/${link.pathSegments.last()}/openvpn.ovpn"
+        val profiles=ArrayList<Row>()
+        val fingerprints=HashSet<String>()
+        val downloadedConfigs=HashSet<Int>()
+        val stop=System.nanoTime()+TimeUnit.SECONDS.toNanos(16)
+        for(index in 0 until 8) {
+            if(TimeUnit.NANOSECONDS.toMillis(stop-System.nanoTime())<100) break
+            val target=link.newBuilder().encodedPath(path).query(null)
+                .apply { if(index>0)addQueryParameter("n",index.toString()) }.build()
+            val config=readMmd(target,"application/octet-stream, text/plain",262144,
+                TimeUnit.NANOSECONDS.toMillis(stop-System.nanoTime()).coerceAtMost(3500L)) ?: break
+            if(!downloadedConfigs.add(config.hashCode())) break
+            val imported=wgMateOpenVpn(config,index) ?: continue
+            val fingerprint=imported.nativeConfig ?: continue
+            if(!fingerprints.add(fingerprint)) break
+            profiles += imported
+        }
+        android.util.Log.i("AvaSubImport","WG-Mate profiles=${profiles.size}; servers queried")
+        val wg=lines.mapIndexedNotNull { i,line ->
+            linkRow(line,i+1)
+        }
+        return (wg+profiles).take(MAX_ROWS).ifEmpty{null}
+    }
+
+    private fun wgMateOpenVpn(input:String,index:Int):Row? {
+        if(input.length !in 1..131072 || '\u0000' in input) return null
+        val text=input.trimStart('\uFEFF').replace("\r\n","\n")
+        if('\r' in text) return null
+        val lines=ArrayList<String>()
+        var block:String?=null
+        var username=""
+        var password=""
+        var connections=0
+        for(raw in text.lineSequence()) {
+            val line=raw.trim()
+            val open=Regex("^<([a-z0-9-]+)>$").matchEntire(line)?.groupValues?.get(1)
+            val close=Regex("^</([a-z0-9-]+)>$").matchEntire(line)?.groupValues?.get(1)
+            if(block!=null) {
+                if(close==block) {
+                    if(block!="connection"&&block!="auth-user-pass") lines += line
+                    block=null
+                    continue
+                }
+                if('<' in line || '>' in line) return null
+                when(block) {
+                    "connection" -> if(line.isNotEmpty()&&!line.startsWith("#")&&!line.startsWith(";")) {
+                        if(!line.startsWith("remote ")&&!line.startsWith("explicit-exit-notify"))return null
+                        lines += line
+                    }
+                    "auth-user-pass" -> {
+                        if(line.isEmpty()) continue
+                        if(username.isEmpty()) username=line else if(password.isEmpty())password=line else return null
+                    }
+                    else -> lines += line
+                }
+                continue
+            }
+            if(open!=null) {
+                if(open !in setOf("connection","auth-user-pass","ca","cert","key","tls-auth","tls-crypt","tls-crypt-v2","extra-certs"))return null
+                if(open=="connection")connections++
+                if(open=="auth-user-pass"&&(username.isNotEmpty()||password.isNotEmpty()))return null
+                block=open; lines += line; continue
+            }
+            lines += raw
+        }
+        if(block!=null || connections==0 || username.isEmpty() || password.isEmpty()) {
+            android.util.Log.i("AvaSubImport","WG-Mate OpenVPN rejected at credentials or block parsing")
+            return null
+        }
+        var normalized=lines.joinToString("\n")
+            .replace(Regex("(?m)^<connection>\\s*$"),"")
+            .replace(Regex("(?m)^</connection>\\s*$"),"")
+            .replace(Regex("(?m)^<auth-user-pass>\\s*$"),"auth-user-pass")
+            .replace(Regex("(?m)^</auth-user-pass>\\s*$"),"")
+        if(!Regex("(?im)^\\s*(remote-cert-tls|peer-fingerprint)\\b").containsMatchIn(normalized))
+            normalized += "\nremote-cert-tls server\n"
+        val safe=validateOpenVpnProfile(normalized) { reason ->
+            android.util.Log.i("AvaSubImport","WG-Mate OpenVPN validator rejected: $reason")
+        } ?: run {
+            return null
+        }
+        val remote=Regex("(?m)^\\s*remote\\s+([^\\s#;]+)(?:\\s+(\\d+))?(?:\\s+(\\w+))?").find(safe) ?: return null
+        val endpoint=remote.groupValues[1]
+        val title="OpenVPN · ${endpoint.take(160)}"
+        val args=JSONArray().put(safe).put(username).put(password).toString()
+        val configuredProto=Regex("(?im)^\\s*proto\\s+(udp\\w*|tcp\\w*)\\b").find(safe)?.groupValues?.get(1)
+        val remoteProto=remote.groupValues[3].takeIf(String::isNotBlank)
+        val proto=(configuredProto?:remoteProto).orEmpty()
+        val kind=if(proto.startsWith("tcp",true))"OpenVPN TCP" else "OpenVPN UDP"
+        return Row(title,kind,null,args)
+    }
+
+    /** Imports this panel's six share links plus its separately rendered OpenVPN/WireGuard/AWG files. */
+    private fun panelSubscriptionImport(link:HttpUrl,raw:String):List<Row>? {
+        if(link.host!="5.160.131.254"||link.port!=8000||
+            !Regex("^/sub/[A-Za-z0-9_-]{16,128}$").matches(link.encodedPath))return null
+        val lines=mmdLines(raw)
+        val rows=ArrayList<Row>()
+        val cards=lines.mapNotNull(MmdSubscription::card)
+        lines.forEachIndexed { index,line ->
+            val row=MmdSubscription.card(line)?.let { nativeRow(MmdSubscription.local(it)) }
+                ?: MmdSubscription.carrierLabel(line)?.let { Row(it,it,null) }
+                ?: if(line.startsWith("ssh://",true)) {
+                    MmdSubscription.legacySsh(line)?.let { nativeRow(MmdSubscription.local(it)) }
+                        ?: linkRow(line,index+1)
+                } else linkRow(line,index+1)
+            if(row!=null)rows+=row
+        }
+        val namedKinds=setOf("SS","VMESS","VLESS","TROJAN","SSH","WIREGUARD")
+        val panelBaseName=rows.firstOrNull { it.kind.uppercase(java.util.Locale.ROOT) in namedKinds }
+            ?.name?.substringBefore('[')?.let(::cleanPanelBaseName).orEmpty()
+        for(index in rows.indices) {
+            val row=rows[index]
+            if(row.kind.uppercase(java.util.Locale.ROOT) in namedKinds)
+                rows[index]=row.copy(name=panelDisplayName(panelBaseName,row.kind))
+        }
+        val infoUrl=link.newBuilder().addPathSegment("info").query(null).build()
+        val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(35)
+        fun remainingTimeout(maxMillis:Long):Long {
+            val remaining=TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())
+            if(remaining<=0)throw ImportError("E_PANEL_TIMEOUT")
+            return minOf(maxMillis,remaining)
+        }
+        val info=readMmd(infoUrl,"application/json",MAX_BODY,remainingTimeout(5000L))?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        } ?: throw ImportError("E_PANEL_INFO")
+        val nativeProfiles=panelNativeVpnRows(info,panelBaseName)
+        rows+=nativeProfiles
+        android.util.Log.i("AvaSubImport","Panel VPN file profiles=${nativeProfiles.size}")
+        val token=link.pathSegments.last()
+        val page=readMmd(link,"text/html",MAX_BODY,remainingTimeout(6000L))
+            ?: throw ImportError("E_PANEL_PAGE")
+        run {
+            val pageBase=link.newBuilder().encodedPath(link.encodedPath.trimEnd('/')+"/").query(null).build()
+            val pathPattern=Regex("(?i)^/sub/${Regex.escape(token)}/(ov|wg|awg)/([A-Za-z0-9._%+%-]{1,180}\\.(?:ovpn|conf))$")
+            val endpoints=Regex("(?is)\\bhref\\s*=\\s*['\\\"]([^'\\\"<>]{1,2048})['\\\"]").findAll(page).mapNotNull { match ->
+                val href=match.groupValues[1].replace("&amp;","&")
+                val url=pageBase.resolve(href) ?: return@mapNotNull null
+                if(url.host!=link.host || url.port!=link.port || (link.isHttps&&!url.isHttps) ||
+                    url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment!=null)return@mapNotNull null
+                val parts=pathPattern.matchEntire(url.encodedPath) ?: return@mapNotNull null
+                val folder=parts.groupValues[1].lowercase()
+                val filename=parts.groupValues[2]
+                if(filename.contains("..")||filename.contains("%2f",true)||filename.contains('/')||filename.contains('\\'))return@mapNotNull null
+                folder to Pair(url.newBuilder().query(null).build(),filename)
+            }.distinctBy { it.second.first.encodedPath }.take(24).toList()
+            for((folder,payload) in endpoints) {
+                val (url,filename)=payload
+                val config=readMmd(url,"application/octet-stream, text/plain",262144,remainingTimeout(5000L))
+                    ?: throw ImportError("E_PANEL_DOWNLOAD")
+                when(folder) {
+                    "ov" -> panelOpenVpn(config,filename,panelBaseName)?.let(rows::add)
+                    "wg","awg" -> {
+                        val mode=if(folder=="awg")"awg" else "wgc"
+                        val downloaded=MmdSubscription.Download(url,"$mode-1-1")
+                        val profile=MmdSubscription.downloaded(downloaded,config,cards)
+                            ?: throw ImportError("E_PANEL_PROFILE")
+                        val exportedEndpoint=profileEndpoint(profile)
+                        if(folder=="wg"&&exportedEndpoint!=null&&rows.any {
+                            it.kind=="WireGuard"&&rowEndpoint(it)==exportedEndpoint
+                        })continue
+                        val displayProfile=profile.copy(title=panelDisplayName(panelBaseName,profile.kind))
+                        rows+=nativeRow(displayProfile)
+                    }
+                }
+            }
+        }
+        android.util.Log.i("AvaSubImport","Multi-protocol panel profiles=${rows.size}")
+        return rows.withIndex().distinctBy { (index,row) ->
+            val payload=row.profile?:row.nativeConfig
+            if(payload!=null) row.kind+"|"+payload else "incomplete|$index"
+        }.map { it.value }.take(MAX_ROWS).ifEmpty { null }
+    }
+
+    /** The panel's /info endpoint backs the VPN Files tabs shown in its user page. */
+    private fun panelNativeVpnRows(info:JSONObject,panelBaseName:String):List<Row> {
+        val rows=ArrayList<Row>()
+        val supported=listOf("anyconnect" to "OpenConnect","sstp" to "SSTP","ikev2" to "IKEv2")
+        for((field,kind) in supported) {
+            val records=info.optJSONArray(field)?:continue
+            for(index in 0 until minOf(records.length(),64)) {
+                val item=records.optJSONObject(index)?:continue
+                val server=clean(item.optString("server").ifBlank { item.optString("address") }).take(253)
+                val port=item.optString("port").toIntOrNull()?.takeIf { it in 1..65535 }?:continue
+                val username=item.optString("username")
+                val password=item.optString("password")
+                val remark=cleanPanelBaseName(clean(item.optString("remark")).substringBefore('['))
+                val name=panelDisplayName(panelBaseName.ifBlank { remark },kind)
+                val endpoint=panelVpnEndpoint(server,port)
+                val validCredentials=username.isNotBlank()&&username.length<=256&&
+                    password.isNotBlank()&&password.length<=1024&&
+                    !controls.containsMatchIn(username)&&!controls.containsMatchIn(password)
+                val args=if(endpoint!=null&&validCredentials&&(kind!="IKEv2"||port==500)) when(kind) {
+                    "OpenConnect","SSTP"->JSONArray().put(endpoint).put(username).put(password).toString()
+                    "IKEv2"->JSONArray().put(server).put(username).put(username).put(password).toString()
+                    else->null
+                } else null
+                rows+=Row(name,kind,null,args)
+            }
+        }
+        return rows
+    }
+
+    private fun panelFriendlyKind(kind:String):String=when(kind.uppercase(java.util.Locale.ROOT)) {
+        "SS","SHADOWSOCKS"->"Shadowsocks"
+        "VMESS"->"VMess"
+        "VLESS"->"VLESS"
+        "TROJAN"->"Trojan"
+        "OPENCONNECT"->"AnyConnect"
+        else->kind
+    }
+
+    private fun panelDisplayName(baseName:String,kind:String):String=
+        listOf(baseName,panelFriendlyKind(kind)).filter(String::isNotBlank).joinToString(" · ").take(160)
+
+    private fun cleanPanelBaseName(raw:String):String {
+        return raw.replace(Regex("(?i)\\{[^{}]*\\}")," ")
+            .replace(Regex("(?i)(?:^|[-_\\s])(?:USERNAME|PROTOCOL|TRANSPORT|SERVER_IP)(?=$|[-_\\s])")," ")
+            .replace(Regex("[-_\\s]*\\d{1,4}$"),"")
+            .replace(Regex("\\s+")," ")
+            .trim(' ','-','_','–','·',':','[',']')
+            .take(100)
+    }
+
+    private fun panelVpnEndpoint(server:String,port:Int):String? {
+        val host=server.removeSurrounding("[","]")
+        if(host.isBlank()||host.length>253||!Regex("(?i)^[a-z0-9.:-]+$").matches(host)||
+            host.startsWith(".")||host.endsWith(".")||".." in host||host.contains("://"))return null
+        val authority=if(':' in host)"[$host]" else host
+        val endpoint="https://$authority:$port".toHttpUrlOrNull()?:return null
+        if(endpoint.port!=port||endpoint.encodedPath!="/"||endpoint.query!=null||endpoint.fragment!=null)return null
+        return endpoint.toString().removeSuffix("/")
+    }
+
+    private fun panelOpenVpn(input:String,filename:String,panelBaseName:String):Row? {
+        if(input.length !in 1..262144||'\u0000' in input)return null
+        val text=input.trimStart('\uFEFF').replace("\r\n","\n")
+        if('\r' in text)return null
+        val out=ArrayList<String>()
+        var authBlock=false
+        var username=""
+        var password=""
+        var hasAuthBlock=false
+        for(raw in text.lineSequence()) {
+            val line=raw.trim()
+            if(authBlock) {
+                if(line=="</auth-user-pass>") {
+                    authBlock=false
+                    out+="auth-user-pass"
+                    continue
+                }
+                if('<' in line||'>' in line)return null
+                if(line.isEmpty())continue
+                if(username.isEmpty())username=line else if(password.isEmpty())password=line else return null
+                continue
+            }
+            if(line=="<auth-user-pass>") {
+                if(hasAuthBlock)return null
+                hasAuthBlock=true;authBlock=true;continue
+            }
+            out+=raw
+        }
+        if(authBlock||(hasAuthBlock&&(username.isEmpty()||password.isEmpty()))||
+            (hasAuthBlock&&(!validOpenVpnSecret(username,256)||!validOpenVpnSecret(password,1024))))return null
+        val safeInput=out.joinToString("\n")
+        val endpoint=Regex("(?m)^\\s*remote\\s+([^\\s#;]+)").find(safeInput)?.groupValues?.get(1)?:return null
+        val protocol=Regex("(?im)^\\s*proto\\s+(udp\\w*|tcp\\w*)").find(safeInput)?.groupValues?.get(1)?.lowercase().orEmpty()
+        val kind=if(protocol.startsWith("tcp"))"OpenVPN TCP" else "OpenVPN UDP"
+        val label=cleanPanelBaseName(filename.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"),""))
+        val displayName=panelDisplayName(panelBaseName.ifBlank { label },kind)
+        val safe=validateOpenVpnProfile(safeInput)
+        if(safe==null)return Row(displayName.ifEmpty { kind },kind,null)
+        val args=JSONArray().put(safe).put(username).put(password).toString()
+        return Row(displayName.ifEmpty { kind },kind,null,args)
+    }
+
+    private fun rowEndpoint(row:Row):String? = row.nativeConfig?.let { raw ->
+        runCatching { JSONArray(raw).optString(0) }.getOrNull()?.let { config ->
+            Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#;]+)").find(config)?.groupValues?.get(1)
+        }
+    }
+
+    private fun profileEndpoint(profile:MmdSubscription.Profile):String? = profile.args?.firstOrNull()?.let { config ->
+        Regex("(?im)^\\s*Endpoint\\s*=\\s*([^\\s#;]+)").find(config)?.groupValues?.get(1)
+    }
+
     fun fetch(value: String): Subscription {
-        val link = checkedUrl(value)
-        val downloaded = if (link.query == null &&
-            (avaLinkPath.matches(link.encodedPath)||avaMmdLinkPath.matches(link.encodedPath))) Downloaded(downloadAva(link), null) else download(value)
-        return Subscription(mmdImport(link, downloaded.body) ?: parse(downloaded.body), downloaded.usage)
+        val link = checkedUrl(value, allowHttp = true)
+        val downloaded = if (isAvaWrapper(link)) Downloaded(downloadAva(link), null) else download(value)
+        return Subscription(panelSubscriptionImport(link,downloaded.body) ?: wgMateImport(link,downloaded.body) ?: mmdImport(link, downloaded.body) ?: parse(downloaded.body), downloaded.usage)
     }
 
 
@@ -366,6 +669,10 @@ internal object XraySubscription {
     }
 
     private fun linkRow(link: String, number: Int): Row? {
+        if (link.startsWith("wireguard://", true)) {
+            val profile = WireGuardSubscriptionLink.parse(link, number) ?: return null
+            return Row(profile.name, "WireGuard", null, JSONArray().put(profile.config).toString())
+        }
         val kind = scheme.find(link)?.value?.removeSuffix("://")?.uppercase() ?: return null
         val uri = Uri.parse(link)
         val name = clean(uri.fragment.orEmpty()).ifEmpty { "$kind $number" }

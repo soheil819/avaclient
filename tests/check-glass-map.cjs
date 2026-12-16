@@ -20,7 +20,21 @@ const RN={NativeModules:{},Pressable:'Pressable',View:'View',StyleSheet:{create:
  Animated:{View:'Animated',Value:class{interpolate(){return 'rotation';}}}};
 const SVG={__esModule:true,default:'Svg',Circle:'Circle',Ellipse:'Ellipse',G:'G',Path:'Path',
  Defs:'Defs',Pattern:'Pattern',ClipPath:'ClipPath',LinearGradient:'LinearGradient',RadialGradient:'RadialGradient',Rect:'Rect',Stop:'Stop'};
-const palette={success:'#56fad3',mapAccent:'#17dab9',muted:'#567278',page:'#101320',isNeon:true};
+const homeVisual={
+ connectedColor:'#56fad3',connectingColor:'#17dab9',failedColor:'#ff6b78',
+ orbHaloInnerConnected:'#56fad3',orbHaloInnerDisconnected:'#567278',
+ orbHaloOuterConnected:'#567278',orbHaloOuterDisconnected:'#567278',
+ orbBodyConnected:['#142126','#17282e','#1a3037','#1d3840','#20414a'],
+ orbBodyDisconnected:['#142126','#17282e','#1a3037','#1d3840','#20414a'],
+ orbBounceConnected:'#17dab9',orbBounceDisconnected:'#567278',
+ orbRimStart:'#d8ffff',orbRimMid:'#17dab9',orbRimEndConnected:'#56fad3',orbRimEndDisconnected:'#567278',
+ orbGridConnected:'#17dab9',orbGridDisconnected:'#567278',orbLandConnected:'#56fad3',orbLandDisconnected:'#263a32',
+ orbLimb:'#d8ffff',orbShadow:'#263a32',orbPowerStartConnected:'#17dab9',orbPowerStartDisconnected:'#3e5249',
+ orbPowerEnd:'#263a32',orbPowerIcon:'#e9fffb',orbPinFill:'#17dab9',orbPinCore:'#fbfff8',
+ orbSatelliteTints:['#17dab9','#818cf8','#56fad3'],orbSatellitePanel:'#2b3831',orbSatelliteBody:'#394a40',
+ mapLandDot:'#17dab9',mapMarker:'#56fad3',mapShade:'#101320',
+};
+const palette={success:'#56fad3',mapAccent:'#17dab9',muted:'#567278',page:'#101320',isNeon:true,homeVisual};
 const hints=load('AvaMapHints.ts',()=>{throw Error('Pure hint helpers need no dependencies');});
 for (const missing of [null,undefined]) assert.equal(hints.exitLocationPreference(missing),true);
 assert.equal(hints.exitLocationPreference('1'),true);
@@ -166,11 +180,11 @@ for (const p of [atlas,neon]){
  assert.equal(get('ava-neon-choose-config').props.accessibilityRole,'button');
  assert.equal(get('ava-neon-power-toggle').props.value,true);
  const server=Object.assign({},...get('ava-neon-server-card').props.style);
- assert.equal(server.backgroundColor,p.isNeon?'rgba(17,25,40,.84)':p.panel);
+ assert.equal(server.backgroundColor,p.homeVisual.serverSurface);
  const renderedMap=flat(map.HomeMap({palette:p,country:'DE',referenceMode:true}));
  const dots=renderedMap.find(node=>node.type==='Pattern').children[0];
- assert.equal(dots.props.fill,p.isNeon?'#7698ad':p.accent);
+ assert.equal(dots.props.fill,p.homeVisual.mapLandDot);
  const shade=renderedMap.find(node=>node.type==='LinearGradient').children[0];
- assert.equal(shade.props.stopColor,p.isNeon?'#070b14':p.page);
+ assert.equal(shade.props.stopColor,p.homeVisual.mapShade);
 }
 console.log('Atlas/Neon shared dashboard, map palette, centered glass control, satellite occlusion and traffic interpolation verified.');

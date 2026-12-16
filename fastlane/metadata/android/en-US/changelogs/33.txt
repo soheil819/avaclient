@@ -1,0 +1,1 @@
+Adds WG-Mate subscription support for multiple protocols, improves profile naming and selection, keeps application routing preferences across subscription updates, and fixes incomplete imports and HTTPS certificate verification.

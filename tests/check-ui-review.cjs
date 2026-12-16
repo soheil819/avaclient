@@ -53,7 +53,7 @@ assert.match(dashboard, /protocolLabel\?:string/);
 assert.match(dashboard, /peakFormatted/);
 assert.match(dashboard, /styles\.footer\b/);
 assert.match(dashboard, /footer:\{width:'100%',flexShrink:0,gap:10\}/);
-assert.match(dashboard, /serverSurface:'rgba\(17,25,40,\.84\)'/);
+assert.match(read('AvaTheme.ts'), /serverSurface:\s*rgba\(neonPanelAlt,\s*0\.86\)/);
 assert.match(dashboard, /diameterLimit=Math\.max\(112,available-\(compact\?270:296\)\*Math\.max\(1,fontScale\)\)/);
 assert.doesNotMatch(dashboard, /React\.useCallback/, 'Keep AvaNeonDashboard compatible with check-glass-map mock React');
 
@@ -97,7 +97,6 @@ for (const file of [
   'SharedSettings.tsx',
   'AnyConnectEditor.tsx',
   'XrayQrPreview.tsx',
-  'AvaRenewalPanel.tsx',
 ]) {
   assert.match(read(file), /useReduceMotion/, `${file} must honor reduced motion`);
 }
@@ -135,7 +134,6 @@ checkStyleRefs('WireGuardClientPanel.tsx', 'wgStyles');
 checkStyleRefs('ExtraVpnPanel.tsx', 'styles');
 checkStyleRefs('AnyConnectEditor.tsx', 'styles');
 checkStyleRefs('XrayQrPreview.tsx', 'styles');
-checkStyleRefs('AvaRenewalPanel.tsx', 'styles');
 
 // Also check VpnWorkspace.tsx makeStyles keys
 {
@@ -168,7 +166,6 @@ for (const file of [
   'ExtraVpnPanel.tsx',
   'AnyConnectEditor.tsx',
   'XrayQrPreview.tsx',
-  'AvaRenewalPanel.tsx',
 ]) {
   const src = read(file);
   assert.ok(src.length > 0, `${file} non-empty`);

@@ -2,7 +2,7 @@ export type XrayQrKind = 'profile' | 'subscription';
 export type XrayQrPayload = {kind: XrayQrKind; value: string};
 
 const Link = /^(vless|vmess|trojan|ss|socks|socks5|hy2|hysteria2):\/\//;
-const Subscription = /^(https):\/\/(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?(?:[/?][^#\s\\]*)?$/i;
+const Subscription = /^(https?):\/\/(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?(?:[/?][^#\s\\]*)?$/i;
 const BadChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 const Prefix = 'ava-outbound:';
 const protocols = new Set(['vless','vmess','trojan','shadowsocks','socks','hysteria']);
@@ -14,7 +14,7 @@ export function classifyXrayQr(raw: unknown): XrayQrPayload | null {
   const sub = value.match(Subscription);
   if (sub && value.length >= 10 && value.length <= 8192 &&
       (!sub[3] || (Number(sub[3]) >= 1 && Number(sub[3]) <= 65535))) {
-    value = 'https' + value.slice(5);
+    value = sub[1].toLowerCase() + value.slice(sub[1].length);
     return {kind:'subscription', value};
   }
   if (value.length >= 10 && Link.test(value) && !/\s/.test(value)) return {kind:'profile', value};

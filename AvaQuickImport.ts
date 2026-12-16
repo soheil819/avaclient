@@ -10,6 +10,6 @@ export function classifyQuickImport(input:unknown):QuickImport|null {
   if(match.kind==='profile')return {kind:'profile',value:match.value};
   const value=match.value;
   const provider=isAvaMmdLink(value)?'ava_mmd':isAvaServiceLink(value)?'ava':'regular';
-  if(provider==='regular'&&/^https:\/\/[^/]+\/ava\/(?:mmd\/)?sub(?:[/?]|$)/i.test(value))return null;
+  if(provider==='regular'&&/^https?:\/\/[^/]+\/ava\/(?:mmd\/)?sub(?:[/?]|$)/i.test(value))return null;
   return {kind:'subscription',value,provider};
 }

@@ -32,7 +32,7 @@ import com.facebook.react.uimanager.ViewManager
 import java.util.concurrent.Executors
 
 class XrayPackage : ReactPackage {
-    override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(XrayModule(context), AvaReceiptPicker(context))
+    override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(XrayModule(context))
     override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }
 
@@ -141,41 +141,16 @@ class XrayModule(private val context: ReactApplicationContext) : ReactContextBas
     @ReactMethod
     fun capability(promise: Promise) { promise.resolve(supported()) }
 
-    private fun avaRequest(url: String, payload: JSONObject?, promise: Promise, historyBefore: String? = null) {
+    private fun avaRequest(url: String, promise: Promise) {
         subscriptionWorker.execute {
-            try { promise.resolve(XraySubscription.avaService(url, payload, historyBefore)) }
+            try { promise.resolve(XraySubscription.avaService(url)) }
             catch (e: XraySubscription.ImportError) { promise.reject(e.code, "Ava Service request failed.") }
             catch (_: Exception) { promise.reject("E_AVA_REQUEST", "Ava Service request failed.") }
         }
     }
 
     @ReactMethod
-    fun queryAvaService(url: String, promise: Promise) = avaRequest(url, null, promise)
-
-    @ReactMethod
-    fun queryAvaHistory(url: String, before: String, promise: Promise) =
-        avaRequest(url, null, promise, before)
-
-    @ReactMethod
-    fun createAvaInvoice(url: String, days: Int, gb: Int, promise: Promise) {
-        if (days !in 0..366 || gb !in 0..10000 || days + gb == 0) {
-            promise.reject("E_AVA_INPUT", "Invalid invoice units.")
-            return
-        }
-        avaRequest(url, JSONObject().put("action", "invoice").put("days", days).put("gb", gb), promise)
-    }
-
-    @ReactMethod
-    fun uploadAvaReceipt(url: String, id: String, image: String, promise: Promise) {
-        if (!Regex("^[A-Za-z0-9_-]{1,128}$").matches(id) ||
-            image.length !in 4..AvaReceiptPicker.MAX_BASE64_BYTES ||
-            !image.startsWith("/9j/") || image.length % 4 != 0 ||
-            image.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it != '+' && it != '/' && it != '=' }) {
-            promise.reject("E_AVA_RECEIPT_SIZE", "Receipt image is invalid.")
-            return
-        }
-        avaRequest(url, JSONObject().put("action", "receipt").put("id", id).put("image", image), promise)
-    }
+    fun queryAvaService(url: String, promise: Promise) = avaRequest(url, promise)
 
     @ReactMethod
     fun importSubscription(url: String, promise: Promise) {

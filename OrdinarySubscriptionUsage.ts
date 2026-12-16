@@ -13,7 +13,7 @@ export function ordinarySubscriptionUsage(raw: string|null): AvaAccount {
   const used=up!==undefined&&down!==undefined&&Number.isSafeInteger(up+down)?up+down:null;
   const expire=values.get('expire');
   const timestamp=expire!==undefined&&expire>0&&expire<=253402300799?expire*1000:null;
-  return {status:'',renewal:null,used_bytes:used,limit_bytes:values.get('total')??null,
+  return {status:'',used_bytes:used,limit_bytes:values.get('total')??null,
     expires_at:timestamp===null?null:new Date(timestamp).toISOString(),
     expiry_unlimited:expire===0};
 }

@@ -360,13 +360,13 @@ export const vpnErrorTranslations: Record<string, Partial<Record<Exclude<AppLang
     "ru": "Имя или содержимое сохранённого элемента недействительно.",
     "zh-Hans": "保存项的名称或内容无效。"
   },
-  "لینک ساب باید با https:// شروع شود.": {
-    "en": "The subscription link must start with https://.",
-    "tr": "Abonelik bağlantısı https:// ile başlamalı.",
-    "lrc": "لینک اشتراک بایس وا https:// شروع بوه.",
-    "ckb": "بەستەری ئابوونە دەبێ بە https:// دەست پێ بکات.",
-    "ru": "Ссылка подписки должна начинаться с https://.",
-    "zh-Hans": "订阅链接必须以 https:// 开头。"
+  "لینک ساب باید با http:// یا https:// شروع شود.": {
+    "en": "The subscription link must start with http:// or https://.",
+    "tr": "Abonelik bağlantısı http:// veya https:// ile başlamalı.",
+    "lrc": "لینک اشتراک بایس وا http:// یا https:// شروع بوه.",
+    "ckb": "بەستەری ئابوونە دەبێ بە http:// یان https:// دەست پێ بکات.",
+    "ru": "Ссылка подписки должна начинаться с http:// или https://.",
+    "zh-Hans": "订阅链接必须以 http:// 或 https:// 开头。"
   },
   "سرور ساب لینک را نپذیرفت. اعتبار لینک را بررسی کنید.": {
     "en": "The subscription server rejected the link. Check that the link is valid.",
@@ -376,13 +376,13 @@ export const vpnErrorTranslations: Record<string, Partial<Record<Exclude<AppLang
     "ru": "Сервер подписки отклонил ссылку. Проверьте её действительность.",
     "zh-Hans": "订阅服务器拒绝了该链接。请检查链接是否有效。"
   },
-  "گواهی HTTPS سرور قابل تأیید نیست.": {
-    "en": "The server's HTTPS certificate could not be verified.",
-    "tr": "Sunucunun HTTPS sertifikası doğrulanamadı.",
-    "lrc": "گواهی HTTPS سرور تأیید نی‌وِی.",
-    "ckb": "بڕوانامەی HTTPSی سێرڤەر پشتڕاست نەکرایەوە.",
-    "ru": "Не удалось проверить сертификат HTTPS сервера.",
-    "zh-Hans": "无法验证服务器的 HTTPS 证书。"
+  "اتصال HTTPS به سرور ساب برقرار نشد.": {
+    "en": "The subscription server's HTTPS connection failed.",
+    "tr": "Abonelik sunucusunun HTTPS bağlantısı başarısız oldu.",
+    "lrc": "اتصال HTTPS سرور اشتراک جور نه‌بو.",
+    "ckb": "پەیوەندی HTTPSی سێرڤەری ئابوونە سەرکەوتوو نەبوو.",
+    "ru": "Не удалось установить HTTPS-соединение с сервером подписки.",
+    "zh-Hans": "无法与订阅服务器建立 HTTPS 连接。"
   },
   "دسترسی به سرور ساب برقرار نشد.": {
     "en": "The subscription server could not be reached.",
@@ -392,13 +392,13 @@ export const vpnErrorTranslations: Record<string, Partial<Record<Exclude<AppLang
     "ru": "Сервер подписки недоступен.",
     "zh-Hans": "无法访问订阅服务器。"
   },
-  "لینک ساب به یک آدرس دیگر هدایت شد. لینک مستقیم HTTPS را بزنید.": {
-    "en": "The subscription link redirected. Use a direct HTTPS link.",
-    "tr": "Abonelik bağlantısı yönlendirildi. Doğrudan bir HTTPS bağlantısı kullan.",
-    "lrc": "لینک اشتراک وِ نشونی دیگه رفت. لینک مستقیم HTTPS ره بزن.",
-    "ckb": "بەستەری ئابوونە ئاراستەی ناونیشانێکی تر کرا. بەستەری ڕاستەوخۆی HTTPS بەکار بێنە.",
-    "ru": "Ссылка подписки перенаправляет. Используйте прямую ссылку HTTPS.",
-    "zh-Hans": "订阅链接发生重定向。请使用直接的 HTTPS 链接。"
+  "لینک ساب به یک آدرس دیگر هدایت شد. لینک مستقیم HTTP یا HTTPS را بزنید.": {
+    "en": "The subscription link redirected. Use a direct HTTP or HTTPS link.",
+    "tr": "Abonelik bağlantısı yönlendirildi. Doğrudan bir HTTP veya HTTPS bağlantısı kullan.",
+    "lrc": "لینک اشتراک وِ نشونی دیگه رفت. لینک مستقیم HTTP یا HTTPS ره بزن.",
+    "ckb": "بەستەری ئابوونە ئاراستەی ناونیشانێکی تر کرا. بەستەری ڕاستەوخۆی HTTP یان HTTPS بەکار بێنە.",
+    "ru": "Ссылка подписки перенаправляет. Используйте прямую ссылку HTTP или HTTPS.",
+    "zh-Hans": "订阅链接发生重定向。请使用直接的 HTTP 或 HTTPS 链接。"
   },
   "فهرست ساب بزرگ‌تر از حد مجاز است.": {
     "en": "The subscription list exceeds the size limit.",
