@@ -659,6 +659,34 @@ internal object XraySubscription {
         return quotaBanner.containsMatchIn(normalized) && quotaValue.containsMatchIn(normalized)
     }
 
+    private val profileNameKeys=listOf("remarks","remark","ps","name","title","tag","config-name")
+    private fun isGeneratedProfileName(name:String,kind:String):Boolean =
+        name.equals("Subscription profile",true) || name.equals(kind,true) ||
+            Regex("^${Regex.escape(kind)}\\s+\\d+$",RegexOption.IGNORE_CASE).matches(name)
+    private fun metadataName(uri:Uri):String? {
+        val params=runCatching { uri.queryParameterNames }.getOrNull()?:return null
+        for(key in profileNameKeys) {
+            val actual=params.firstOrNull { it.equals(key,true) }?:continue
+            clean(uri.getQueryParameter(actual).orEmpty()).takeIf(String::isNotBlank)?.let{return it}
+        }
+        return null
+    }
+    private fun vmessName(link:String):String?=runCatching {
+        val encoded=link.substringAfter("://").substringBefore('#').substringBefore('?')
+        val bytes=runCatching { Base64.decode(encoded,Base64.DEFAULT) }.getOrElse {
+            Base64.decode(encoded,Base64.URL_SAFE)
+        }
+        val json=JSONObject(strictText(bytes))
+        profileNameKeys.asSequence().map { key->clean(json.optString(key,"")) }
+            .firstOrNull(String::isNotBlank)
+    }.getOrNull()
+    private fun shareLinkName(link:String,uri:Uri,kind:String):String? {
+        val fragmentName=clean(uri.fragment.orEmpty()).takeIf { it.isNotBlank()&&!isGeneratedProfileName(it,kind) }
+        val payloadName=if(kind=="VMESS") vmessName(link) else null
+        return fragmentName ?: payloadName?.takeUnless { isGeneratedProfileName(it,kind) }
+            ?: metadataName(uri)?.takeUnless { isGeneratedProfileName(it,kind) }
+    }
+
     private fun linkRow(link: String, number: Int): Row? {
         if (link.startsWith("wireguard://", true)) {
             val profile = WireGuardSubscriptionLink.parse(link, number) ?: return null
@@ -666,7 +694,7 @@ internal object XraySubscription {
         }
         val kind = scheme.find(link)?.value?.removeSuffix("://")?.uppercase() ?: return null
         val uri = Uri.parse(link)
-        val name = clean(uri.fragment.orEmpty()).ifEmpty { "$kind $number" }
+        val name = shareLinkName(link,uri,kind) ?: "$kind $number"
         if (isQuotaBanner(name)) return Row(name, "INFO", null)
         val allowed = isShareLink(link) && runCatching {
             listOf("allowInsecure", "insecure", "skip-cert-verify").none {
@@ -684,7 +712,11 @@ internal object XraySubscription {
             outbounds.optJSONObject(it)?.optString("protocol") in knownHelper
         }
         val protocol = clean(primary.optString("protocol", "JSON")).uppercase().ifEmpty { "JSON" }
-        val name = clean(profile.optString("remarks", "")).ifEmpty { "$protocol $number" }
+        val name = profileNameKeys.asSequence().map { key->clean(profile.optString(key,"")) }
+            .firstOrNull(String::isNotBlank)
+            ?: profileNameKeys.asSequence().map { key->clean(primary.optString(key,"")) }
+                .firstOrNull(String::isNotBlank)
+            ?: "$protocol $number"
         if (isQuotaBanner(name)) return Row(name, "INFO", null)
         val encoded = try {
             if (!independent) null else (JSON_PREFIX + checkedOutbound(primary).toString())

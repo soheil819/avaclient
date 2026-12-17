@@ -10,7 +10,9 @@ internal object WireGuardSubscriptionLink {
     data class Profile(val name: String, val config: String)
 
     private val controls = Regex("[\\p{Cc}\\p{Cf}]")
-    private val known = setOf("publickey", "presharedkey", "address", "allowedips", "dns", "mtu", "keepalive", "reserved")
+    private val known = setOf("publickey", "presharedkey", "address", "allowedips", "dns", "mtu", "keepalive", "reserved",
+        "name", "remarks", "remark", "title", "ps")
+    private val nameKeys = listOf("remarks", "remark", "ps", "name", "title")
 
     private fun decode(value: String): String = URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
 
@@ -56,7 +58,11 @@ internal object WireGuardSubscriptionLink {
             params["keepalive"]?.let { appendLine("PersistentKeepalive = $it") }
         }
         Config.parse(config.reader().buffered()).also { require(it.peers.isNotEmpty()) }
-        val name = uri.rawFragment?.let(::decode)?.replace(controls, "")?.trim().orEmpty()
+        val fragmentName = uri.rawFragment?.let(::decode)?.replace(controls, "")?.trim().orEmpty()
+            .takeUnless { it.equals("Subscription profile", true) || it.matches(Regex("(?i)^WireGuard\\s+\\d+$")) }.orEmpty()
+        val name = fragmentName
+            .ifEmpty { nameKeys.asSequence().mapNotNull { params[it]?.replace(controls, "")?.trim() }
+                .firstOrNull { it.isNotBlank() && !it.equals("Subscription profile", true) }.orEmpty() }
             .ifEmpty { "WireGuard $number" }.take(100)
         Profile(name, config)
     }.getOrNull()

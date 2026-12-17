@@ -1,0 +1,1 @@
+Show actual subscription config names instead of generic labels, including names from links, JSON and WireGuard profiles.

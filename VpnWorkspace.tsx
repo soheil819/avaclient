@@ -122,10 +122,44 @@ function subscriptionProtocolLabel(kind:string):string {
   const labels:Record<string,string>={SS:'Shadowsocks',SHADOWSOCKS:'Shadowsocks',VMESS:'VMess',VLESS:'VLESS',TROJAN:'Trojan',OpenConnect:'AnyConnect',SSH:'SSH'};
   return labels[kind]||kind;
 }
+function subscriptionLinkName(row:SubscriptionRow):string|undefined {
+  const link=row.profile?.trim();
+  if(!link)return undefined;
+  const clean=(value:string)=>value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,'').trim().slice(0,100);
+  const isGeneric=(value:string)=>!value||value.toLocaleLowerCase()==='subscription profile'||value.toLocaleLowerCase()===row.kind.toLocaleLowerCase()||new RegExp(`^${row.kind.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s+\\d+$`,'i').test(value);
+  const decode=(value:string)=>{try{return decodeURIComponent(value.replace(/\+/g,'%2B'));}catch{return value;}};
+  const fragment=link.includes('#')?clean(decode(link.slice(link.indexOf('#')+1))):'';
+  if(fragment&&!isGeneric(fragment))return fragment;
+  const query=link.split('#',1)[0].split('?').slice(1).join('?');
+  const params=new Map<string,string>();
+  for(const pair of query.split('&')){
+    if(!pair)continue;
+    const [rawKey,...rawValue]=pair.split('=');
+    const key=decode(rawKey).toLocaleLowerCase();
+    if(!params.has(key))params.set(key,clean(decode(rawValue.join('='))));
+  }
+  for(const key of ['remarks','remark','ps','name','title','tag','config-name']){
+    const value=params.get(key);if(value&&!isGeneric(value))return value;
+  }
+  if(row.kind==='VMESS'){
+    try{
+      const encoded=link.slice(link.indexOf('://')+3).split(/[?#]/,1)[0];
+      const normalized=encoded.replace(/-/g,'+').replace(/_/g,'/');
+      const padded=normalized+'='.repeat((4-normalized.length%4)%4);
+      const json=JSON.parse(globalThis.atob(padded)) as Record<string,unknown>;
+      for(const key of ['remarks','remark','ps','name','title','tag','config-name']){
+        if(typeof json[key]==='string'&&clean(json[key])&&!isGeneric(clean(json[key])))return clean(json[key]);
+      }
+    }catch{}
+  }
+  return undefined;
+}
 function subscriptionConfigLabel(row:SubscriptionRow):string|undefined {
   const name=row.name.trim();
-  if(!name||name.toLocaleLowerCase()===row.kind.toLocaleLowerCase())return undefined;
-  if(new RegExp(`^${row.kind.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s+\\d+$`,'i').test(name))return undefined;
+  const generic=(candidate:string)=>!candidate||candidate.toLocaleLowerCase()==='subscription profile'||candidate.toLocaleLowerCase()===row.kind.toLocaleLowerCase()||new RegExp(`^${row.kind.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s+\\d+$`,'i').test(candidate);
+  const preferred=subscriptionLinkName(row);
+  if(preferred&&!generic(preferred))return preferred;
+  if(generic(name))return undefined;
   const endpoint=subscriptionEndpointLabel(row);
   if(endpoint&&name===`${row.kind} · ${endpoint}`)return undefined;
   return name;
