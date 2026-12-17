@@ -122,6 +122,14 @@ function subscriptionProtocolLabel(kind:string):string {
   const labels:Record<string,string>={SS:'Shadowsocks',SHADOWSOCKS:'Shadowsocks',VMESS:'VMess',VLESS:'VLESS',TROJAN:'Trojan',OpenConnect:'AnyConnect',SSH:'SSH'};
   return labels[kind]||kind;
 }
+function subscriptionConfigLabel(row:SubscriptionRow):string|undefined {
+  const name=row.name.trim();
+  if(!name||name.toLocaleLowerCase()===row.kind.toLocaleLowerCase())return undefined;
+  if(new RegExp(`^${row.kind.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s+\\d+$`,'i').test(name))return undefined;
+  const endpoint=subscriptionEndpointLabel(row);
+  if(endpoint&&name===`${row.kind} · ${endpoint}`)return undefined;
+  return name;
+}
 type ExtraBridge = {
   capability(): Promise<boolean>; connect(...args:string[]): Promise<string>; rates?(): Promise<Rate|null>; connectSaved?(profile:string, username:string): Promise<string>;
   status(): Promise<Phase>; disconnect(): Promise<unknown>;
@@ -1273,7 +1281,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
       : entryDelay!==undefined ? latencyToneForMs(entryDelay)
       : delays[i]===null||bulk?.status==='failure' ? 'bad'
       : undefined;
-    const subtitle=tx('کانفیگ از ساب','Subscription profile');
+    const subtitle=subscriptionConfigLabel(row)||tx('کانفیگ از ساب','Subscription profile');
     return {
       index:i,
       id:native==='mmdssh'?'ssh':native??(row.profile?'xray':'profile'),

@@ -414,14 +414,16 @@ internal object XraySubscription {
                 } else linkRow(line,index+1)
             if(row!=null)rows+=row
         }
-        val namedKinds=setOf("SS","VMESS","VLESS","TROJAN","SSH","WIREGUARD")
-        val panelBaseName=rows.firstOrNull { it.kind.uppercase(java.util.Locale.ROOT) in namedKinds }
-            ?.name?.substringBefore('[')?.let(::cleanPanelBaseName).orEmpty()
-        for(index in rows.indices) {
-            val row=rows[index]
-            if(row.kind.uppercase(java.util.Locale.ROOT) in namedKinds)
-                rows[index]=row.copy(name=panelDisplayName(panelBaseName,row.kind))
-        }
+        val panelNameKinds=setOf("SS","VMESS","VLESS","TROJAN","SSH","WIREGUARD")
+        val panelBaseName=rows.firstNotNullOfOrNull { row ->
+            if(row.kind.uppercase(java.util.Locale.ROOT) !in panelNameKinds)return@firstNotNullOfOrNull null
+            val name=clean(row.name.substringBefore('['))
+            val kind=row.kind
+            val generated=name.equals(kind,true) ||
+                name.matches(Regex("(?i)^${Regex.escape(kind)}\\s+\\d+$")) ||
+                name.startsWith("$kind ·",true)
+            name.takeIf { it.isNotBlank() && !generated }
+        }.orEmpty()
         val infoUrl=link.newBuilder().addPathSegment("info").query(null).build()
         val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(35)
         fun remainingTimeout(maxMillis:Long):Long {
@@ -467,7 +469,8 @@ internal object XraySubscription {
                         if(folder=="wg"&&exportedEndpoint!=null&&rows.any {
                             it.kind=="WireGuard"&&rowEndpoint(it)==exportedEndpoint
                         })continue
-                        val displayProfile=profile.copy(title=panelDisplayName(panelBaseName,profile.kind))
+                        val fileLabel=clean(Uri.decode(filename).substringBeforeLast('.'))
+                        val displayProfile=profile.copy(title=fileLabel.ifBlank { profile.title })
                         rows+=nativeRow(displayProfile)
                     }
                 }
@@ -492,8 +495,8 @@ internal object XraySubscription {
                 val port=item.optString("port").toIntOrNull()?.takeIf { it in 1..65535 }?:continue
                 val username=item.optString("username")
                 val password=item.optString("password")
-                val remark=cleanPanelBaseName(clean(item.optString("remark")).substringBefore('['))
-                val name=panelDisplayName(panelBaseName.ifBlank { remark },kind)
+                val remark=clean(item.optString("remark"))
+                val name=remark.ifBlank { panelBaseName.ifBlank { kind } }
                 val endpoint=panelVpnEndpoint(server,port)
                 val validCredentials=username.isNotBlank()&&username.length<=256&&
                     password.isNotBlank()&&password.length<=1024&&
@@ -508,18 +511,6 @@ internal object XraySubscription {
         }
         return rows
     }
-
-    private fun panelFriendlyKind(kind:String):String=when(kind.uppercase(java.util.Locale.ROOT)) {
-        "SS","SHADOWSOCKS"->"Shadowsocks"
-        "VMESS"->"VMess"
-        "VLESS"->"VLESS"
-        "TROJAN"->"Trojan"
-        "OPENCONNECT"->"AnyConnect"
-        else->kind
-    }
-
-    private fun panelDisplayName(baseName:String,kind:String):String=
-        listOf(baseName,panelFriendlyKind(kind)).filter(String::isNotBlank).joinToString(" · ").take(160)
 
     private fun cleanPanelBaseName(raw:String):String {
         return raw.replace(Regex("(?i)\\{[^{}]*\\}")," ")
@@ -574,8 +565,8 @@ internal object XraySubscription {
         val endpoint=Regex("(?m)^\\s*remote\\s+([^\\s#;]+)").find(safeInput)?.groupValues?.get(1)?:return null
         val protocol=Regex("(?im)^\\s*proto\\s+(udp\\w*|tcp\\w*)").find(safeInput)?.groupValues?.get(1)?.lowercase().orEmpty()
         val kind=if(protocol.startsWith("tcp"))"OpenVPN TCP" else "OpenVPN UDP"
-        val label=cleanPanelBaseName(filename.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"),""))
-        val displayName=panelDisplayName(panelBaseName.ifBlank { label },kind)
+        val label=clean(filename.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"),""))
+        val displayName=label.ifBlank { panelBaseName.ifBlank { kind } }
         val safe=validateOpenVpnProfile(safeInput)
         if(safe==null)return Row(displayName.ifEmpty { kind },kind,null)
         val args=JSONArray().put(safe).put(username).put(password).toString()

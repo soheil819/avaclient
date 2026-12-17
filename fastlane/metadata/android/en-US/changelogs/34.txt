@@ -1,0 +1,1 @@
+Subscription cards now keep the protocol as the title and show the configuration name supplied by the panel below it. Server addresses remain on a separate line.
