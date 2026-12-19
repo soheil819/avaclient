@@ -15,6 +15,7 @@ import Svg, {Path} from 'react-native-svg';
 import { getLatencyColors, getLatencyValueColor, getLayoutTokens, latencyToneForMs, type ColorScheme, type LatencyTone, type LayoutTheme } from './AvaTheme';
 import SharedSettings, {type ThemeSettingsProps} from './SharedSettings';
 import AvaAccountStrip from './AvaAccountStrip';
+import {useOrdinaryUsageRefresh} from './useOrdinaryUsageRefresh';
 import {AvaAppUpdateBanner,AvaAppUpdateSettings,useAvaAppUpdates} from './AvaAppUpdates';
 import {isAvaIssuedLink,isAvaServiceLink,queryAvaSubscriptionUsername,type AvaImportResult} from './AvaServiceAccount';
 import {awaitingVpn,type Attempt} from './VpnSubmissionState';
@@ -419,6 +420,8 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
   const [sort, setSort] = useState<'original' | 'name' | 'delay'>('original');
   const [refetchUrl, setRefetchUrl] = useState('');
   const [usage,setUsage]=useState<{url:string;value:string}|null>(null);
+  const ordinaryUsage=useOrdinaryUsageRefresh(source==='subscription'&&!isAvaIssuedLink(refetchUrl)?refetchUrl:'',
+    usage?.url===refetchUrl?usage.value:null);
   const [savedOpen, setSavedOpen] = useState(false);
   const [saved, setSaved] = useState<StoredSource[]>([]);
   const [activeSaved, setActiveSaved] = useState<string | null>(null);
@@ -1535,7 +1538,7 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
         <View onLayout={e=>setDashboardPreludeHeight(e.nativeEvent.layout.height)}>
           {!!refetchUrl&&source==='subscription'&&<View testID="ava-dashboard-top-account">
             <AvaAccountStrip key={activeSaved||'subscription'} url={refetchUrl} language={language} palette={palette} translucent={mapBackground}
-              ordinary={!isAvaIssuedLink(refetchUrl)?{header:usage?.url===refetchUrl?usage.value:null}:undefined}/>
+              ordinary={!isAvaIssuedLink(refetchUrl)?ordinaryUsage:undefined}/>
           </View>}
           {notices}
         </View>

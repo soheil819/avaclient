@@ -95,8 +95,32 @@ internal object XraySubscription {
         return fields.entries.joinToString(";") { (k, v) -> "$k=$v" }.ifEmpty { null }
     }
 
-    private fun download(value: String): Downloaded {
+    private fun download(value: String): Downloaded = withOrdinaryResponse(value) { response ->
+        val body = response.body ?: throw ImportError("E_SUB_FORMAT")
+        if (body.contentLength() > MAX_BODY) throw ImportError("E_SUB_SIZE")
+        val buffer = ByteArray(8192)
+        val bytes = ByteArrayOutputStream()
+        body.byteStream().use { stream ->
+            while (true) {
+                val n = stream.read(buffer)
+                if (n < 0) break
+                if (bytes.size() + n > MAX_BODY) throw ImportError("E_SUB_SIZE")
+                bytes.write(buffer, 0, n)
+            }
+        }
+        Downloaded(strictText(bytes.toByteArray()), sanitizedUsage(response.header("subscription-userinfo")))
+    }
+
+    // Some subscription servers only include usage on GET. Read headers without
+    // parsing/downloading the profile list, using exactly the import transport policy.
+    fun ordinaryUsage(value: String): String? =
+        withOrdinaryResponse(value, usageOnly = true) { response ->
+            sanitizedUsage(response.header("subscription-userinfo"))
+        }
+
+    private fun <T> withOrdinaryResponse(value: String, usageOnly: Boolean = false, parse: (Response) -> T): T {
         val original = checkedUrl(value, allowHttp = true)
+        if (usageOnly && isAvaWrapper(original)) throw ImportError("E_AVA_LINK")
         var url = original
         try {
             repeat(3) { hop ->
@@ -114,22 +138,11 @@ internal object XraySubscription {
                         if (target == null || !safeScheme || target.host != original.host ||
                             !safePort || target.username.isNotEmpty() ||
                             target.password.isNotEmpty() || target.fragment != null) throw ImportError("E_SUB_REDIRECT")
+                        if (usageOnly && isAvaWrapperPath(target)) throw ImportError("E_SUB_REDIRECT")
                         target
                     } else {
                         if (!response.isSuccessful) throw ImportError("E_SUB_HTTP")
-                        val body = response.body ?: throw ImportError("E_SUB_FORMAT")
-                        if (body.contentLength() > MAX_BODY) throw ImportError("E_SUB_SIZE")
-                        val buffer = ByteArray(8192)
-                        val bytes = ByteArrayOutputStream()
-                        body.byteStream().use { stream ->
-                            while (true) {
-                                val n = stream.read(buffer)
-                                if (n < 0) break
-                                if (bytes.size() + n > MAX_BODY) throw ImportError("E_SUB_SIZE")
-                                bytes.write(buffer, 0, n)
-                            }
-                        }
-                        return Downloaded(strictText(bytes.toByteArray()), sanitizedUsage(response.header("subscription-userinfo")))
+                        return parse(response)
                     }
                 }
                 url = next

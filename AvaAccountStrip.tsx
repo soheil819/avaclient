@@ -25,7 +25,7 @@ const copy:Record<AppLanguage,Copy>={
 };
 
 export default function AvaAccountStrip({url,language,palette,ordinary,translucent=true}:{
-  url:string;language:AppLanguage;palette:ActiveLayoutPalette;ordinary?:{header:string|null};translucent?:boolean;
+  url:string;language:AppLanguage;palette:ActiveLayoutPalette;ordinary?:{header:string|null;checking:boolean;failed:boolean};translucent?:boolean;
 }){
   const [snapshot,setSnapshot]=React.useState<{key:string;account:AvaAccount|null;failed:boolean}|null>(null);
   const {width,fontScale,height}=useWindowDimensions();
@@ -49,7 +49,9 @@ export default function AvaAccountStrip({url,language,palette,ordinary,transluce
     return()=>{live=false;clearInterval(timer);watcher.remove();};
   },[url,readOnly]);
   const m=!readOnly&&snapshot?.key===url?snapshot:null;
-  const account=ordinary?ordinarySubscriptionUsage(ordinary.header):m?.account;
+  const account=ordinary?(ordinary.header===null?null:ordinarySubscriptionUsage(ordinary.header)):m?.account;
+  const failed=ordinary?.failed??m?.failed??false;
+  const checking=ordinary?.checking??(!account&&!failed);
   const rtl=isRtlLanguage(language);
   const align=rtl?'right':'left';
   const row=rtl?'row-reverse':'row';
@@ -68,7 +70,7 @@ export default function AvaAccountStrip({url,language,palette,ordinary,transluce
     remaining.bytes>=1073741824?format(remaining.bytes/1073741824)+' GB':format(remaining.bytes/1048576)+' MB';
   const status=account?({active,disabled,limited,expired,on_hold:onHold} as Record<string,string>)[account.status]||unknown:'';
   const attention=account?.status==='disabled'||account?.status==='expired'||account?.status==='limited';
-  const statusColor=m?.failed?palette.muted:attention?palette.danger:account?.status==='active'?palette.success:palette.muted;
+  const statusColor=failed?palette.muted:attention?palette.danger:account?.status==='active'?palette.success:palette.muted;
   const quota=account?.limit_bytes;
   const ratio=typeof remaining?.bytes==='number'&&typeof quota==='number'&&quota>0?
     Math.min(1,Math.max(0,remaining.bytes/quota)):null;
@@ -99,18 +101,19 @@ export default function AvaAccountStrip({url,language,palette,ordinary,transluce
           <View style={[styles.serviceIcon,{backgroundColor:palette.accentSoft}]}>{icon('service',palette.accent,18)}</View>
           <Text accessibilityRole="header" style={[styles.title,{color:palette.ink,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{readOnly?subscriptionTitle[language]:name}</Text>
         </View>
-        {!readOnly&&(account||m?.failed)&&<View style={[styles.status,{flexDirection:row,backgroundColor:attention&&!m?.failed?palette.dangerSoft:metricSurface.backgroundColor,borderColor:attention&&!m?.failed?palette.danger:metricSurface.borderColor}]}>
+        {(failed||(!readOnly&&account))&&<View style={[styles.status,{flexDirection:row,backgroundColor:attention&&!failed?palette.dangerSoft:metricSurface.backgroundColor,borderColor:attention&&!failed?palette.danger:metricSurface.borderColor}]}>
           <View style={[styles.dot,{backgroundColor:statusColor}]}/>
-          <Text style={[styles.statusText,{color:statusColor,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{m?.failed?(account?outdated:unavailable):status}</Text>
+          <Text style={[styles.statusText,{color:statusColor,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{failed?(account?outdated:unavailable):status}</Text>
         </View>}
       </View>
-      {account?<View style={[styles.metrics,{flexDirection:stacked?'column':row}]}>
+      {account&&<View style={[styles.metrics,{flexDirection:stacked?'column':row}]}>
         {metric('time',time,days,remaining?.days===0?palette.danger:palette.ink)}
         {metric('data',data,bytes,ratio===0?palette.danger:palette.accent)}
-      </View>:!m?.failed?<View style={[styles.loadingRow,{flexDirection:row}]} accessibilityLiveRegion="polite">
+      </View>}
+      {checking&&<View style={[styles.loadingRow,{flexDirection:row}]} accessibilityLiveRegion="polite">
         <ActivityIndicator size="small" color={palette.accent}/>
         <Text style={[styles.label,{color:palette.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{looking}</Text>
-      </View>:null}
+      </View>}
     </View>
   </View>;
 }

@@ -153,6 +153,15 @@ class XrayModule(private val context: ReactApplicationContext) : ReactContextBas
     fun queryAvaService(url: String, promise: Promise) = avaRequest(url, promise)
 
     @ReactMethod
+    fun queryOrdinarySubscriptionUsage(url: String, promise: Promise) {
+        subscriptionWorker.execute {
+            try { promise.resolve(XraySubscription.ordinaryUsage(url)) }
+            catch (e: XraySubscription.ImportError) { promise.reject(e.code, "Subscription usage request failed.") }
+            catch (_: Exception) { promise.reject("E_SUB_NETWORK", "Subscription usage request failed.") }
+        }
+    }
+
+    @ReactMethod
     fun importSubscription(url: String, promise: Promise) {
         subscriptionWorker.execute {
             try {

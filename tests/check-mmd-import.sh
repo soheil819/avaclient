@@ -63,6 +63,7 @@ public class MixedCheck {
   static boolean broken=false;
   static boolean foreign=false;
   static int blocked=0;
+  static int used=10;
   static void need(boolean b,String why){if(!b)throw new AssertionError(why);}
   static String card(String kind,int p){
     return "trojan://synthetic-password@"+host+":"+p+"#fixture-"+kind.replace("/","%2F")+"%20user=synthetic%20pass=synthetic-password";
@@ -79,6 +80,11 @@ public class MixedCheck {
       e.getResponseHeaders().set("Location",route.equals("/cross-host")
         ? base.replace("127.0.0.1","localhost")+path : base.replace("https:","http:")+path);
       send(e,302,"");
+    }else if(route.equals("/usage-only")){
+      e.getResponseHeaders().set("Subscription-Userinfo","upload="+used+";download=20;total=100;expire=1900000000");
+      send(e,200,"intentionally not a subscription profile list");
+    }else if(route.equals("/no-usage")){
+      send(e,200,"no metadata");
     }else if(route.equals(path)&&accept.contains("text/html")){
       String d="<template id=\"subscription-data\" data-sid=\""+path.substring(path.lastIndexOf('/')+1)+"\" data-sub-url=\""+base+path+"\"></template>";
       for(String key:List.of("ovpn-7-udp","ovpn-7-tcp","wgc-5-0","awg-9-0")){
@@ -113,21 +119,32 @@ public class MixedCheck {
     String link="https://127.0.0.1:"+s.getAddress().getPort()+path;
     try{
       if(args.length>1){
-        var rows=XraySubscription.INSTANCE.fetch(link).getRows();
-        need(rows.stream().anyMatch(r->r.getKind().equals("OpenVPN UDP")),
-          "The same ordinary subscription origin can supply additional profiles with an untrusted certificate");
-        need(XraySubscription.INSTANCE.fetch(link).getRows().size()==rows.size(),"Refreshing uses the same policy");
-        for(String route:List.of("cross-host","downgrade")){
-          try{XraySubscription.INSTANCE.fetch(link.replace(path,"/"+route));throw new AssertionError("Unexpected redirect accepted");}
-          catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_REDIRECT"),"Redirect rejected: "+route);}
-        }
+        try{
+          XraySubscription.INSTANCE.ordinaryUsage(link);
+          throw new AssertionError("Usage refresh must not accept an untrusted certificate");
+        }catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_TLS"),"Usage TLS remains verified");}
+        try{
+          XraySubscription.INSTANCE.fetch(link);
+          throw new AssertionError("Import must not accept an untrusted certificate");
+        }catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_TLS"),"Import TLS remains verified");}
         try{
           XraySubscription.INSTANCE.fetch(link.replace(path,"/ava/mmd/sub/"+"A".repeat(43)));
-          throw new AssertionError("Legacy authenticated wrapper must not get the fallback");
+          throw new AssertionError("Authenticated wrapper must not accept an untrusted certificate");
         }catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_TLS"),"Wrapper TLS remains verified");}
         need(blocked==0,"No unrelated config requests");
-        System.out.println("Ordinary subscription certificate compatibility, refresh, and redirect isolation passed");
+        System.out.println("Ordinary subscription usage and import enforce certificate verification");
         return;
+      }
+      String usageUrl=link.replace(path,"/usage-only");
+      need("upload=10;download=20;total=100;expire=1900000000".equals(XraySubscription.INSTANCE.ordinaryUsage(usageUrl)),"Usage-only refresh needs no parseable profile body");
+      used=35;
+      need("upload=35;download=20;total=100;expire=1900000000".equals(XraySubscription.INSTANCE.ordinaryUsage(usageUrl)),"Fresh request returns changed counters");
+      need(XraySubscription.INSTANCE.ordinaryUsage(link.replace(path,"/no-usage"))==null,"Missing header is unknown");
+      for(String route:List.of("cross-host","downgrade")){
+        try{XraySubscription.INSTANCE.ordinaryUsage(link.replace(path,"/"+route));throw new AssertionError("Unexpected redirect accepted");}
+        catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_REDIRECT"),"Usage redirect rejected: "+route);}
+        try{XraySubscription.INSTANCE.fetch(link.replace(path,"/"+route));throw new AssertionError("Unexpected redirect accepted");}
+        catch(Throwable e){need(e instanceof XraySubscription.ImportError err&&err.getCode().equals("E_SUB_REDIRECT"),"Import redirect rejected: "+route);}
       }
       var direct=XraySubscription.INSTANCE.fetch(link);
       var rows=direct.getRows();

@@ -6,6 +6,7 @@ import HeaderControl from './HeaderControl';
 import SharedSettings, { type ThemeSettingsProps } from './SharedSettings';
 import { XraySettingsProvider } from './XraySettings';
 import VpnWorkspace from './VpnWorkspace';
+import AvaPromotion from './AvaPromotion';
 import {ScreenHalo} from './VpnHomeDesign';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CookieManager from '@react-native-cookies/cookies';
@@ -1429,6 +1430,7 @@ export default function App() {
       <VpnWorkspace visible={!showAdmin} onOpenManager={() => setMode('admin')} layoutTheme={layoutTheme} colorScheme={colorScheme} onSelectTheme={selectTheme} language={language} onSelectLanguage={selectLanguage} />
     </View>
     {showAdmin && <AppContent onExitMode={() => {setMode('client');setOpenOutages(false);}} openOutages={openOutages} onOutagesOpened={() => setOpenOutages(false)} layoutTheme={layoutTheme} colorScheme={colorScheme} onSelectTheme={selectTheme} language={language} onSelectLanguage={selectLanguage} />}
+    <AvaPromotion enabled={!showAdmin} language={language} palette={getLayoutTokens(layoutTheme,colorScheme)} />
   </XraySettingsProvider></SafeAreaProvider></AvaTypography.Provider>;
 
 }

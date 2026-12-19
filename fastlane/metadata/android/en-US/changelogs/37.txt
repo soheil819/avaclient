@@ -1,0 +1,2 @@
+• Refresh remaining subscription data and time when returning to AvaRoute.
+• Request Android's install permission and resume the verified update when allowed.
