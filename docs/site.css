@@ -1,0 +1,42 @@
+:root {
+  color-scheme: dark;
+  --canvas:#0b1520; --panel:#101f2d; --ink:#f2f7fa; --quiet:#b9c9d5;
+  --line:#334b5c; --accent:#a1e6d9; --button:#a1e6d9; --button-ink:#10252c;
+}
+*, *::before, *::after { box-sizing:border-box; }
+body { margin:0; background:var(--canvas); color:var(--ink); font:1rem/1.65 system-ui, sans-serif; }
+a { color:var(--accent); text-underline-offset:.2em; }
+a:focus-visible { outline:3px solid #fff; outline-offset:4px; }
+.skip { position:absolute; inset-inline-start:1rem; top:1rem; transform:translateY(-200%); padding:.75rem; background:var(--panel); z-index:1; }
+.skip:focus { transform:none; }
+.wrap { width:min(100% - 2rem, 66rem); margin-inline:auto; }
+header { border-bottom:1px solid var(--line); }
+nav, .brand, .actions { display:flex; align-items:center; gap:1rem; flex-wrap:wrap; }
+nav { justify-content:space-between; min-height:4.7rem; }
+.brand { color:var(--ink); text-decoration:none; font-weight:700; gap:.65rem; }
+.brand img { border-radius:12px; }
+nav > a { padding-block:.45rem; }
+.hero { padding-block:clamp(2.5rem, 8vw, 6rem) clamp(2.2rem, 6vw, 4rem); }
+.eyebrow { color:var(--accent); font-weight:700; margin:0 0 .75rem; }
+h1, h2, h3 { line-height:1.26; }
+h1 { margin:0; font-size:clamp(2.2rem, 6vw, 4.8rem); max-inline-size:17ch; letter-spacing:-.03em; overflow-wrap:break-word; }
+[dir=rtl] h1 { letter-spacing:normal; max-inline-size:21ch; }
+h2 { font-size:clamp(1.45rem, 3.5vw, 2rem); margin:0 0 1rem; }
+h3 { margin:0 0 .5rem; font-size:1.13rem; }
+.lead { font-size:clamp(1.05rem, 2.3vw, 1.25rem); color:var(--quiet); max-inline-size:59ch; margin:1.15rem 0 1.55rem; }
+.actions { gap:.7rem 1rem; }
+.cta { display:inline-block; padding:.7rem 1rem; border-radius:.6rem; font-weight:700; text-decoration:none; }
+.primary { background:var(--button); color:var(--button-ink); }
+.secondary { border:1px solid var(--line); }
+.hint { color:var(--quiet); font-size:.92rem; }
+main section + section { padding-block:1.5rem 2rem; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap:1rem; }
+.card { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:.8rem; padding:1.1rem; }
+.card p { color:var(--quiet); margin:0; }
+.steps { padding-inline-start:1.45rem; }
+.steps li { margin-block:.45rem; }
+dl { margin:0; }
+dt { font-weight:700; margin-top:.8rem; }
+dd { margin:0; color:var(--quiet); }
+footer { margin-top:1rem; border-top:1px solid var(--line); padding-block:1.15rem; color:var(--quiet); }
+@media (max-width:28rem) { .actions .cta { width:100%; text-align:center; } }

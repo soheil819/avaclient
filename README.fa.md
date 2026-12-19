@@ -2,7 +2,7 @@
 
 # آواروت: VPN و پروکسی اندروید با مسیریابی برنامه‌های دلخواه
 
-[English](README.md) · **فارسی** · [دانلود APK](https://github.com/soheil819/avaroute/releases/latest)
+[English](README.md) · **فارسی** · [دانلود APK](https://github.com/soheil819/avaroute/releases/latest) · [وب‌سایت رسمی](https://soheil819.github.io/avaroute/fa/)
 
 آواروت (AvaRoute، با نام قبلی آواکلاینت) یک کلاینت متن‌باز VPN و پروکسی برای اندروید است. با آن می‌توانید ترافیک برنامه‌های دلخواه را از VPN عبور دهید، از پروکسی داخلی SOCKS5 و HTTP استفاده کنید و پنل [آوامش‌سیستم (AvaMeshSystem)](https://github.com/soheil819/avameshsystem) خودتان را از موبایل مدیریت کنید. برنامه همراه با حساب VPN، اشتراک یا سرور واسط عرضه نمی‌شود؛ لینک یا کانفیگ را خودتان وارد می‌کنید.
 

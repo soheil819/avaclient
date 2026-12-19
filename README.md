@@ -2,7 +2,7 @@
 
 # AvaRoute: Android VPN, Split Tunneling & Proxy
 
-**English** · [فارسی](README.fa.md) · [Download APK](https://github.com/soheil819/avaroute/releases/latest)
+**English** · [فارسی](README.fa.md) · [Download APK](https://github.com/soheil819/avaroute/releases/latest) · [Official website](https://soheil819.github.io/avaroute/)
 
 AvaRoute (formerly Avaclient) is an open-source Android VPN and proxy client with per-app split tunneling, a built-in SOCKS5 and HTTP proxy, and optional mobile management for [AvaMeshSystem](https://github.com/soheil819/avameshsystem). Use your own VPN or proxy configuration, or sign in to a compatible AvaMeshSystem panel you operate. No VPN accounts, subscriptions, or relay servers are included.
 
