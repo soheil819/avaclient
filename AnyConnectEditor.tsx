@@ -144,15 +144,15 @@ function EditorForm({onClose, onSaved, layoutTheme, colorScheme, language='fa'}:
 }
 
 const styles = StyleSheet.create({
-  overlay: {flex: 1, backgroundColor: '#000a', padding: 18, justifyContent: 'center'},
+  overlay: {flex: 1, backgroundColor: '#000a', padding: 16, justifyContent: 'center'},
   card: {borderWidth: 1, alignSelf: 'center', width: '100%', maxWidth: 500, maxHeight: '95%'},
-  content: {padding: 18, gap: 10},
-  title: {fontWeight: '700', fontSize: 20, textAlign: 'right', marginBottom: 4},
-  label: {textAlign: 'right', lineHeight: 21},
-  field: {minHeight: 44, borderWidth: 1, paddingHorizontal: 10, textAlign: 'left'},
-  actions: {direction: 'ltr', flexDirection: 'row', gap: 10, marginTop: 4},
+  content: {padding: 20, gap: 12},
+  title: {fontWeight: '600', fontSize: 19, lineHeight: 27, textAlign: 'right', marginBottom: 4},
+  label: {textAlign: 'right', fontSize: 13.5, lineHeight: 21},
+  field: {minHeight: 48, borderWidth: 1, paddingHorizontal: 12, textAlign: 'left'},
+  actions: {direction: 'ltr', flexDirection: 'row', gap: 12, marginTop: 4},
   action: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderWidth: 1},
   pressed: {opacity: 0.78},
   dim: {opacity: 0.55},
-  bold: {fontWeight: '800'},
+  bold: {fontWeight: '600'},
 });

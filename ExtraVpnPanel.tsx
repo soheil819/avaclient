@@ -156,7 +156,7 @@ export default function ExtraVpnPanel({id,palette,busy,onConnect,onSavedChanged,
     style={({pressed})=>[styles.action,{backgroundColor:primary?palette.accent:danger?palette.dangerSoft:palette.panelAlt,
       borderColor:primary?palette.accent:danger?palette.danger:palette.line,
       borderRadius:palette.controlRadius},pressed&&!locked&&styles.pressed,locked&&{opacity:0.6}]}>
-    <Text style={{color:primary?palette.actionInk:danger?palette.danger:palette.ink,fontWeight:primary?'800':'700',textAlign:'center'}}>{label}</Text>
+    <Text style={{color:primary?palette.actionInk:danger?palette.danger:palette.ink,fontWeight:'600',textAlign:'center'}}>{label}</Text>
   </Pressable>;
   const conf = id==='amneziawg'||id==='openvpn';
   return <View style={styles.group}>
@@ -206,11 +206,11 @@ export default function ExtraVpnPanel({id,palette,busy,onConnect,onSavedChanged,
   </View>;
 }
 const styles = StyleSheet.create({
-  group:{gap:8}, field:{minHeight:48,padding:12,borderWidth:1,textAlign:'left'},
+  group:{gap:10}, field:{minHeight:48,padding:12,borderWidth:1,textAlign:'left'},
   multiline:{minHeight:140,textAlignVertical:'top'},
   technicalConfig:{height:150,maxHeight:150,fontFamily:'monospace',writingDirection:'ltr'},
-  remember:{direction:'ltr',minHeight:48,gap:10,alignItems:'center',paddingHorizontal:12,paddingVertical:8,borderWidth:1},
-  checkbox:{width:20,height:20,borderRadius:5,borderWidth:1.5,alignItems:'center',justifyContent:'center',flexShrink:0},
-  action:{minHeight:48,borderWidth:1,padding:10,alignItems:'center',justifyContent:'center'},
+  remember:{direction:'ltr',minHeight:48,gap:12,alignItems:'center',paddingHorizontal:12,paddingVertical:8,borderWidth:1},
+  checkbox:{width:20,height:20,borderRadius:6,borderWidth:1.5,alignItems:'center',justifyContent:'center',flexShrink:0},
+  action:{minHeight:48,borderWidth:1,padding:12,alignItems:'center',justifyContent:'center'},
   pressed:{opacity:.78},
 });

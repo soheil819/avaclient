@@ -86,11 +86,11 @@ function usePressScale(reduce:boolean){
     scale,
     onPressIn:()=>{
       if(reduce)return;
-      Animated.spring(scale,{toValue:.965,speed:36,bounciness:2,useNativeDriver:true}).start();
+      Animated.timing(scale,{toValue:.975,duration:130,easing:Easing.bezier(0.22,1,0.36,1),useNativeDriver:true}).start();
     },
     onPressOut:()=>{
       if(reduce)return;
-      Animated.spring(scale,{toValue:1,speed:28,bounciness:4,useNativeDriver:true}).start();
+      Animated.timing(scale,{toValue:1,duration:160,easing:Easing.bezier(0.22,1,0.36,1),useNativeDriver:true}).start();
     },
   }),[reduce,scale]);
 }
@@ -143,6 +143,7 @@ function OrbStateRing({diameter,palette,connected,connecting,failed,reduce}:{
   if(!connecting&&!connected&&!failed)return null;
   const ringColor=resolveOrbVisualTokens(palette,{connected,connecting,failed}).ringColor;
   const rotate=spin.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']});
+  const dark=palette.isDark??palette.isNeon;
   return <View pointerEvents="none" style={StyleSheet.absoluteFill} importantForAccessibility="no-hide-descendants">
     {connecting?<Animated.View style={[StyleSheet.absoluteFill,!reduce&&{transform:[{rotate}]}]}>
       <Svg viewBox="0 0 240 240" width={diameter} height={diameter}>
@@ -152,7 +153,7 @@ function OrbStateRing({diameter,palette,connected,connecting,failed,reduce}:{
       </Svg>
     </Animated.View>:<Svg viewBox="0 0 240 240" width={diameter} height={diameter}>
       <Circle cx={120} cy={120} r={104} fill="none" stroke={ringColor}
-        strokeOpacity={failed?(palette.isNeon?.65:.72):(palette.isNeon?.34:.42)}
+        strokeOpacity={failed?(dark?.65:.72):(dark?.34:.42)}
         strokeWidth={failed?2:1.5} strokeDasharray={failed?'6 6':undefined}/>
     </Svg>}
   </View>;
@@ -175,7 +176,7 @@ function FallbackConnectionOrb({palette:p,connected,connecting=false,failed=fals
     return()=>{loop.stop();};
   },[connected,connecting,reduce,shimmer]);
   const lit=connected||connecting;
-  const atlas=!p.isNeon;
+  const atlas=!(p.isDark??p.isNeon);
   const orb=resolveOrbVisualTokens(p,{connected,connecting,failed});
   const motions=[
     useSatelliteMotion(satellites[0],lit,connecting,reduce),
@@ -277,6 +278,7 @@ function AndroidConnectionOrb({palette,connected,connecting=false,failed=false,l
   const reduce=useReduceMotion();
   const {scale,onPressIn,onPressOut}=usePressScale(reduce);
   const Earth=NativeEarth!;
+  const dark=palette.isDark??palette.isNeon;
   return <Pressable testID="ava-connection-orb" accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{disabled,busy:connecting}} disabled={disabled} onPress={onPress}
     onPressIn={onPressIn} onPressOut={onPressOut}
@@ -284,8 +286,8 @@ function AndroidConnectionOrb({palette,connected,connecting=false,failed=false,l
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{transform:[{scale}]}]} importantForAccessibility="no-hide-descendants">
       <OrbStateRing diameter={diameter} palette={palette} connected={connected} connecting={connecting} failed={failed} reduce={reduce}/>
       <Earth style={StyleSheet.absoluteFill} active={connected||connecting} located={connected&&located} motionEnabled={!reduce}
-        atlasAccent={palette.isNeon?undefined:palette.accent}
-        neonAccent={palette.isNeon?palette.accent:undefined}/>
+        atlasAccent={dark?undefined:palette.accent}
+        neonAccent={dark?palette.accent:undefined}/>
     </Animated.View>
   </Pressable>;
 }

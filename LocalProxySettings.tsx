@@ -55,7 +55,7 @@ export default function LocalProxySettings({layoutTheme,colorScheme,language='fa
           <Text style={[styles.statusText,{color:localProxy.enabled?palette.accent:palette.muted}]}>{localProxy.enabled?t("روشن"):t("خاموش")}</Text>
         </View>
         <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
-          <Path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={palette.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+          <Path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={palette.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
         </Svg>
       </View>
     </Pressable>
@@ -63,7 +63,7 @@ export default function LocalProxySettings({layoutTheme,colorScheme,language='fa
       <Text style={[styles.note,textDirection,{color:palette.muted}]}>{t("فقط هنگام اتصال VPN و برای برنامه‌های همین گوشی در دسترسه. برای اعمال تغییرات، یک بار قطع و دوباره وصل کن.")}</Text>
       <Pressable accessibilityRole="switch" accessibilityLabel={t("فعال‌سازی پروکسی محلی")} accessibilityState={{checked:enabled,disabled:saving}}
         disabled={saving} onPress={()=>{setEnabled(!enabled);setNotice(null);}} style={({pressed})=>[styles.header,rowDirection,control,enabled&&{backgroundColor:palette.accentSoft,borderColor:palette.accent},pressed&&!saving&&styles.pressed]}>
-        <Text style={[styles.title,textDirection,{color:palette.ink}]}>{t("فعال‌سازی")}</Text><Text style={{color:enabled?palette.accent:palette.muted,fontWeight:'700'}}>{enabled?t("روشن"):t("خاموش")}</Text>
+        <Text style={[styles.title,textDirection,{color:palette.ink}]}>{t("فعال‌سازی")}</Text><Text style={{color:enabled?palette.accent:palette.muted,fontWeight:'600'}}>{enabled?t("روشن"):t("خاموش")}</Text>
       </Pressable>
       {enabled&&<>
         <Text selectable style={[styles.address,{color:palette.ink}]}>127.0.0.1</Text>
@@ -86,17 +86,17 @@ export default function LocalProxySettings({layoutTheme,colorScheme,language='fa
   </View>;
 }
 const styles=StyleSheet.create({
-  card:{padding:14,borderWidth:1,gap:10},
-  title:{fontSize:15,fontWeight:'800',textAlign:'right'},
+  card:{padding:16,borderWidth:1,gap:12},
+  title:{fontSize:15,lineHeight:22,fontWeight:'600',textAlign:'right'},
   note:{fontSize:13,lineHeight:21,textAlign:'right'},
-  header:{direction:'ltr',flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',paddingHorizontal:12,minHeight:46,borderWidth:1,gap:8},
+  header:{direction:'ltr',flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',paddingHorizontal:12,minHeight:48,borderWidth:1,gap:8},
   headerMeta:{direction:'ltr',alignItems:'center',gap:8,flexShrink:0},
-  statusBadge:{paddingHorizontal:8,paddingVertical:2,borderRadius:999,borderWidth:1},
-  statusText:{fontSize:11.5,fontWeight:'700'},
+  statusBadge:{paddingHorizontal:8,paddingVertical:3,borderRadius:8,borderWidth:1},
+  statusText:{fontSize:11.5,lineHeight:16,fontWeight:'600'},
   pressed:{opacity:.78},
-  address:{textAlign:'center',writingDirection:'ltr',fontSize:17,fontWeight:'800'},
-  fields:{direction:'ltr',flexDirection:'row-reverse',gap:10},
-  field:{flex:1,minWidth:0,gap:4},
-  input:{borderWidth:1,minHeight:46,padding:8,textAlign:'center',writingDirection:'ltr'},
-  save:{minHeight:46,justifyContent:'center',alignItems:'center',padding:8},
+  address:{textAlign:'center',writingDirection:'ltr',fontSize:17,lineHeight:24,fontWeight:'600',fontVariant:['tabular-nums']},
+  fields:{direction:'ltr',flexDirection:'row-reverse',gap:12},
+  field:{flex:1,minWidth:0,gap:6},
+  input:{borderWidth:1,minHeight:48,padding:10,textAlign:'center',writingDirection:'ltr'},
+  save:{minHeight:48,justifyContent:'center',alignItems:'center',padding:10},
 });

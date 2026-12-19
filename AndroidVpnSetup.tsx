@@ -68,14 +68,14 @@ export default function AndroidVpnSetup({theme, colorScheme, compact = false, la
   const button = (label: string, press: () => void) => <Pressable accessibilityRole="button"
     accessibilityState={{disabled: working}} disabled={working} onPress={press}
     style={({pressed})=>[styles.button, {backgroundColor: palette.panelAlt, borderColor: palette.line, borderRadius: palette.controlRadius}, pressed && !working && styles.pressed, working && styles.faded]}>
-    <ControlLabel style={{color:palette.ink,fontWeight:'700'}}>{label}</ControlLabel>
+    <ControlLabel style={{color:palette.ink,fontWeight:'600'}}>{label}</ControlLabel>
   </Pressable>;
   if (!expanded) return <Pressable accessibilityRole="button" accessibilityState={{expanded: false}}
     onPress={() => setExpanded(true)}
     style={({pressed})=>[styles.disclosure, {flexDirection: rtl ? 'row-reverse' : 'row', backgroundColor: palette.panel, borderColor: palette.line, borderRadius: palette.surfaceRadius}, pressed && styles.pressed]}>
     <Text style={[styles.title, textDirection, {color: palette.ink, flex: 1}]}>{t("تنظیم اعلان و باتری")}</Text>
     <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
-      <Path d="m6 9 6 6 6-6" fill="none" stroke={palette.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+      <Path d="m6 9 6 6 6-6" fill="none" stroke={palette.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
     </Svg>
   </Pressable>;
   return <View style={[styles.card, {backgroundColor: palette.panel, borderColor: palette.line, borderRadius: palette.surfaceRadius}]}>
@@ -83,7 +83,7 @@ export default function AndroidVpnSetup({theme, colorScheme, compact = false, la
       style={[styles.cardHeader, {flexDirection: rtl ? 'row-reverse' : 'row'}]}>
       <Text accessibilityRole="header" style={[styles.title,textDirection, {color: palette.ink, flex: 1}]}>{t("آماده‌سازی VPN اندروید")}</Text>
       {compact && <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
-        <Path d="m6 15 6-6 6 6" fill="none" stroke={palette.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+        <Path d="m6 15 6-6 6 6" fill="none" stroke={palette.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
       </Svg>}
     </Pressable>
     {!settings?.notifications && <>
@@ -100,11 +100,11 @@ export default function AndroidVpnSetup({theme, colorScheme, compact = false, la
 }
 
 const styles = StyleSheet.create({
-  card: {borderWidth: 1, padding: 14, gap: 10},
+  card: {borderWidth: 1, padding: 16, gap: 12},
   cardHeader: {direction: 'ltr', alignItems: 'center', justifyContent: 'space-between', gap: 8},
-  disclosure: {direction: 'ltr', borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, minHeight: 50, alignItems: 'center', justifyContent: 'space-between', gap: 8},
-  title: {fontSize: 15, fontWeight: '800', textAlign: 'right'},
-  note: {fontSize: 13, lineHeight: 20, textAlign: 'right'},
+  disclosure: {direction: 'ltr', borderWidth: 1, paddingHorizontal: 16, paddingVertical: 12, minHeight: 48, alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  title: {fontSize: 15, lineHeight: 22, fontWeight: '600', textAlign: 'right'},
+  note: {fontSize: 13, lineHeight: 21, textAlign: 'right'},
   button: {minHeight: 44, padding: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
   pressed: {opacity: 0.78},
   faded: {opacity: 0.6},

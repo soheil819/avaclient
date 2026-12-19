@@ -68,7 +68,7 @@ export default function JustDns({language,palette:p,status,blocked,busy,toggle,h
     <Pressable onPress={()=>void submit()} accessibilityRole="button" accessibilityLabel={t(waiting?'working':on?'stop':'start')} disabled={disabled}
       accessibilityState={{disabled,busy:waiting}}
       style={({pressed})=>[styles.button,{borderRadius:p.controlRadius,backgroundColor:on?p.panelAlt:p.accent,borderWidth:on?1:0,borderColor:p.line},pressed&&!disabled&&styles.pressed,disabled&&styles.faded]}>
-      <ControlLabel style={{color:on?p.ink:p.actionInk,fontWeight:'800'}}>{t(waiting?'working':on?'stop':'start')}</ControlLabel>
+      <ControlLabel style={{color:on?p.ink:p.actionInk,fontWeight:'600'}}>{t(waiting?'working':on?'stop':'start')}</ControlLabel>
     </Pressable>
     {(blocked||!status.supported||message)&&<View style={[styles.noticeBox,{backgroundColor:p.dangerSoft,borderColor:p.danger,borderRadius:p.controlRadius}]}>
       <Text accessibilityLiveRegion="polite" style={[styles.note,{textAlign:align,writingDirection:dir,color:p.danger}]}>
@@ -80,14 +80,14 @@ export default function JustDns({language,palette:p,status,blocked,busy,toggle,h
 
 const styles=StyleSheet.create({
   card:{padding:16,borderWidth:1,gap:12},
-  statusBadge:{direction:'ltr',alignSelf:'flex-start',alignItems:'center',gap:7,paddingHorizontal:10,paddingVertical:5,borderRadius:999,borderWidth:1},
-  statusDot:{width:7,height:7,borderRadius:3.5},
-  statusLabel:{fontSize:12.5,fontWeight:'800'},
+  statusBadge:{direction:'ltr',alignSelf:'flex-start',alignItems:'center',gap:6,paddingHorizontal:10,paddingVertical:4,borderRadius:10,borderWidth:1},
+  statusDot:{width:6,height:6,borderRadius:3},
+  statusLabel:{fontSize:12.5,lineHeight:18,fontWeight:'600'},
   label:{fontSize:13,lineHeight:20,fontWeight:'600'},
-  note:{fontSize:13,lineHeight:21},
+  note:{fontSize:13.5,lineHeight:21},
   input:{minHeight:48,paddingHorizontal:12,borderWidth:1,textAlign:'left',writingDirection:'ltr',fontFamily:'monospace'},
-  button:{minHeight:46,justifyContent:'center',alignItems:'center',paddingHorizontal:10,paddingVertical:7},
-  noticeBox:{paddingHorizontal:12,paddingVertical:9,borderWidth:1},
+  button:{minHeight:48,justifyContent:'center',alignItems:'center',paddingHorizontal:12,paddingVertical:8},
+  noticeBox:{paddingHorizontal:12,paddingVertical:10,borderWidth:1},
   pressed:{opacity:.78},
   faded:{opacity:.58},
 });

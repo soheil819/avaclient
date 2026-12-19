@@ -97,7 +97,7 @@ export default function AvaServiceSettings({visible,language,layoutTheme,colorSc
   const action=(label:string,onPress:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button"
     accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
     style={({pressed})=>[styles.control,control,primary&&{backgroundColor:palette.accent,borderColor:palette.accent},pressed&&!disabled&&styles.pressed,disabled&&{opacity:.5}]}>
-    <ControlLabel style={{color:primary?palette.actionInk:palette.ink,fontWeight:primary?'800':'700'}}>{label}</ControlLabel>
+    <ControlLabel style={{color:primary?palette.actionInk:palette.ink,fontWeight:'600'}}>{label}</ControlLabel>
   </Pressable>;
   const amount=(n:number|null)=>n===null?t('نامشخص','Unknown'):
     new Intl.NumberFormat(formatLocale(language),{maximumFractionDigits:2}).format(n/1073741824)+' GB';
@@ -108,7 +108,7 @@ export default function AvaServiceSettings({visible,language,layoutTheme,colorSc
       onPress={()=>setExpanded(!expanded)}>
       <Text style={[styles.title,alignment,{color:palette.ink,writingDirection:rtl?'rtl':'ltr',flex:1}]}>{t('سرویس Ava','Ava Service')}</Text>
       <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
-        <Path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={palette.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+        <Path d={expanded?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={palette.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
       </Svg>
     </Pressable>
     {expanded&&<>
@@ -140,12 +140,12 @@ export default function AvaServiceSettings({visible,language,layoutTheme,colorSc
   </View>;
 }
 const styles=StyleSheet.create({
-  card:{padding:14,borderWidth:1,gap:10},
-  disclosure:{direction:'ltr',minHeight:46,borderWidth:1,alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,gap:8},
-  title:{fontSize:15,fontWeight:'800'},
+  card:{padding:16,borderWidth:1,gap:12},
+  disclosure:{direction:'ltr',minHeight:48,borderWidth:1,alignItems:'center',justifyContent:'space-between',paddingHorizontal:12,gap:8},
+  title:{fontSize:15,lineHeight:22,fontWeight:'600'},
   control:{minHeight:44,borderWidth:1,justifyContent:'center',alignItems:'center',paddingHorizontal:12},
   pressed:{opacity:.78},
   input:{minHeight:48,borderWidth:1,paddingHorizontal:12,textAlign:'left',writingDirection:'ltr'},
-  errorBanner:{paddingHorizontal:12,paddingVertical:9,borderWidth:1},
+  errorBanner:{paddingHorizontal:12,paddingVertical:10,borderWidth:1},
   info:{gap:8},
 });

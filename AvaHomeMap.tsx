@@ -33,14 +33,16 @@ export function useExitCountry(session:number|null){
 }
 
 export function resolveHomeMapColors(p:ActiveLayoutPalette,referenceMode=false){
+  const dark=p.isDark??p.isNeon;
   const shade=p.homeVisual.mapShade;
-  const mapTint=p.isNeon?p.homeVisual.mapLandDot:referenceMode?p.accent:p.mapAccent;
-  const markerTint=p.isNeon?p.homeVisual.mapMarker:referenceMode?p.accent:p.mapAccent;
+  const mapTint=dark?p.homeVisual.mapLandDot:referenceMode?p.accent:p.mapAccent;
+  const markerTint=dark?p.homeVisual.mapMarker:referenceMode?p.accent:p.mapAccent;
   return {shade,mapTint,markerTint};
 }
 
 export const HomeMap=React.memo(function HomeMap({palette:p,country,approximate=false,referenceMode=false}:{palette:ActiveLayoutPalette;country:string|null;approximate?:boolean;referenceMode?:boolean}){
-  const dashboardNeon=referenceMode&&p.isNeon;
+  const dark=p.isDark??p.isNeon;
+  const dashboardDark=referenceMode&&dark;
   const {shade,mapTint,markerTint}=resolveHomeMapColors(p,referenceMode);
   const [size,setSize]=React.useState({width:0,height:0});
   const place=country?geography.places[country]:undefined;
@@ -84,14 +86,14 @@ export const HomeMap=React.memo(function HomeMap({palette:p,country,approximate=
       <Svg width="100%" height="100%" viewBox={viewBox}>
         <Defs>
           <Pattern id="avaLandDots" patternUnits="userSpaceOnUse" x={0} y={0} width={place?1.12:2.1} height={place?1.12:2.1}>
-            <Circle cx={place ? .56 : 1.05} cy={place ? .56 : 1.05} r={place ? .19 : referenceMode ? .48 : .32} fill={mapTint} opacity={dashboardNeon ? .72 : referenceMode ? .60 : p.isNeon ? .52 : .35}/>
+            <Circle cx={place ? .56 : 1.05} cy={place ? .56 : 1.05} r={place ? .19 : referenceMode ? .48 : .32} fill={mapTint} opacity={p.isGlass ? (referenceMode ? .76 : .58) : dashboardDark ? .68 : referenceMode ? .56 : dark ? .48 : .34}/>
           </Pattern>
           <RadialGradient id="avaMapPinHalo">
           <Stop offset="0" stopColor={markerTint} stopOpacity={.60}/>
           <Stop offset=".54" stopColor={markerTint} stopOpacity={.23}/>
           <Stop offset="1" stopColor={markerTint} stopOpacity={0}/>
         </RadialGradient></Defs>
-        {!referenceMode&&<Path d={land} fill={p.mapAccent} fillOpacity={p.isNeon ? .045 : .025} fillRule="evenodd"/>}
+        {!referenceMode&&<Path d={land} fill={p.mapAccent} fillOpacity={dark ? .045 : .025} fillRule="evenodd"/>}
         <Path d={land} fill="url(#avaLandDots)" fillRule="evenodd"/>
         {place&&<>
           {!approximate&&<Circle cx={x} cy={y} r={13} fill="url(#avaMapPinHalo)"/>}
@@ -137,7 +139,7 @@ export function serverCountryName(language:AppLanguage,country:string){
 }
 const styles=StyleSheet.create({
   map:{overflow:'hidden'},
-  countryRow:{direction:'ltr',gap:5,alignItems:'center',justifyContent:'center',maxWidth:'100%'},
+  countryRow:{direction:'ltr',gap:6,alignItems:'center',justifyContent:'center',maxWidth:'100%'},
   mutedFlag:{opacity:.43,fontSize:13,lineHeight:19,textAlign:'center'},
-  location:{textAlign:'center',fontSize:13,fontWeight:'700',marginTop:-4},
+  location:{textAlign:'center',fontSize:13,lineHeight:19,fontWeight:'600',marginTop:-4},
 });

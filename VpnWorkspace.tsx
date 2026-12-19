@@ -322,7 +322,8 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
   const {width:screenWidth,fontScale}=useWindowDimensions();
   const compactToolbar=screenWidth < 405 || fontScale > 1.3;
   const stackLibraryControls=screenWidth<348||fontScale>1.3;
-  const styles = React.useMemo(() => makeStyles(layoutTheme, colorScheme, rtl), [layoutTheme, colorScheme, rtl]);
+  const [mapBackground,setMapBackground]=useState(true);
+  const styles = React.useMemo(() => makeStyles(layoutTheme, colorScheme, rtl, mapBackground), [layoutTheme, colorScheme, rtl, mapBackground]);
   const palette = React.useMemo(()=>getLayoutTokens(layoutTheme, colorScheme),[layoutTheme,colorScheme]);
   const tr = (fa:string,en?:string) => {
     if (language === 'fa') return fa;
@@ -343,7 +344,6 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFromUpdate,setSettingsFromUpdate] = useState(false);
   const updates = useAvaAppUpdates(visible);
-  const [mapBackground,setMapBackground]=useState(true);
   // Wait for a successful preference read before making any exit IP request.
   const [exitLocation,setExitLocation]=useState(false);
   const exitLocationEdited=useRef(false);
@@ -1394,18 +1394,18 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
         {!!native.xray && <>
           <Pressable testID="ava-quick-add" accessibilityRole="button" accessibilityLabel={tx('افزودن لینک یا اشتراک','Add link or subscription')}
             disabled={inFlight} onPress={()=>openAdd(screen==='subscriptions'?'subscriptions':'home')} style={({pressed})=>[styles.toolbarIcon,styles.subscriptionAction,pressed&&!inFlight&&styles.pressed,inFlight&&styles.disabled]}>
-            <Svg accessible={false} width={22} height={22} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={palette.accent} strokeWidth={2.2} strokeLinecap="round"/></Svg>
+            <Svg accessible={false} width={20} height={20} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={palette.accent} strokeWidth={1.9} strokeLinecap="round"/></Svg>
           </Pressable>
           <Pressable testID="ava-manage-subscriptions" accessibilityRole="button" accessibilityLabel={tx('مدیریت اشتراک‌ها','Manage subscriptions')}
             disabled={inFlight} onPress={openSubscriptions} style={({pressed})=>[styles.toolbarIcon,pressed&&!inFlight&&styles.pressed,inFlight&&styles.disabled]}>
-            <Svg accessible={false} width={20} height={20} viewBox="0 0 24 24"><Path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" fill="none" stroke={palette.ink} strokeWidth={2} strokeLinecap="round"/></Svg>
+            <Svg accessible={false} width={19} height={19} viewBox="0 0 24 24"><Path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" fill="none" stroke={palette.ink} strokeWidth={1.8} strokeLinecap="round"/></Svg>
           </Pressable>
         </>}
-        <Pressable accessibilityRole="button" accessibilityLabel={tr("رفتن به حالت مدیر سرور")} accessibilityState={{disabled:inFlight}} disabled={inFlight} onPress={openManager} style={({pressed})=>[styles.compact,styles.managerButton,compactToolbar && {minWidth:48},pressed&&!inFlight&&styles.pressed,inFlight && styles.disabled]}>{compactToolbar ? <Svg width={19} height={19} viewBox="0 0 24 24" accessible={false}><Path d="M4 4h16v6H4zM4 14h16v6H4zM7 7h1m-1 10h1" fill="none" stroke={palette.ink} strokeWidth={2} strokeLinecap="round"/></Svg> : <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.85} style={[styles.compactText,styles.managerLabel]}>{tr("مدیر")}</Text>}</Pressable>{settingsButton}</View>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr("رفتن به حالت مدیر سرور")} accessibilityState={{disabled:inFlight}} disabled={inFlight} onPress={openManager} style={({pressed})=>[styles.compact,styles.managerButton,compactToolbar && {minWidth:48},pressed&&!inFlight&&styles.pressed,inFlight && styles.disabled]}>{compactToolbar ? <Svg width={18} height={18} viewBox="0 0 24 24" accessible={false}><Path d="M4 4h16v6H4zM4 14h16v6H4zM7 7h1m-1 10h1" fill="none" stroke={palette.ink} strokeWidth={1.8} strokeLinecap="round"/></Svg> : <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.85} style={[styles.compactText,styles.managerLabel]}>{tr("مدیر")}</Text>}</Pressable>{settingsButton}</View>
     </View>;
   return <VpnStyles.Provider value={styles}><SafeAreaView style={[styles.safe,dashboardHome&&styles.dashboardSafe]}>
     {mapVisible?<HomeMap palette={palette} country={mapConnected?country:null} approximate={flagBased} referenceMode={dashboardHome}/>:!dashboardHome&&<ScreenHalo palette={palette} />}
-    <StatusBar style={layoutTheme === 'atlas' ? 'dark' : 'light'} />
+    <StatusBar style={palette.isDark ? 'light' : 'dark'} />
     {vpnToolbar}
     {visible && dashboardHome && <AvaAppUpdateBanner updater={updates} palette={palette} language={language}
       onView={()=>{setSettingsFromUpdate(true);setSettingsOpen(true);}} />}
@@ -1534,13 +1534,13 @@ export default function VpnWorkspace({ visible = true, onOpenManager, layoutThem
       {dashboardHome&&<>
         <View onLayout={e=>setDashboardPreludeHeight(e.nativeEvent.layout.height)}>
           {!!refetchUrl&&source==='subscription'&&<View testID="ava-dashboard-top-account">
-            <AvaAccountStrip key={activeSaved||'subscription'} url={refetchUrl} language={language} palette={palette}
+            <AvaAccountStrip key={activeSaved||'subscription'} url={refetchUrl} language={language} palette={palette} translucent={mapBackground}
               ordinary={!isAvaIssuedLink(refetchUrl)?{header:usage?.url===refetchUrl?usage.value:null}:undefined}/>
           </View>}
           {notices}
         </View>
         <AvaNeonDashboard palette={palette} rtl={rtl} status={dashboardStatus} meta={dashboardMeta} metaCountry={dashboardCountry?country:null}
-          viewportHeight={dashboardViewport} topInset={dashboardPreludeHeight}
+          viewportHeight={dashboardViewport} topInset={dashboardPreludeHeight} opaqueFallback={!mapBackground}
           serverLabel={tx('سرور','Server')} serverName={dashboardServer} protocolLabel={activeLabel}
           connected={isConnected} connecting={dashboardConnecting} failed={dashboardFailed}
           latencyPending={activeLatency==='loading'} located={!!dashboardCountry&&!flagBased} blocked={liveConnection?pending:inFlight}
@@ -1934,136 +1934,142 @@ function Input({label, placeholder, value, change, multi = false, secret = false
   </View>;
 }
 
-function makeStyles(theme: LayoutTheme, colorScheme?: ColorScheme, rtl=true) {
+function makeStyles(theme: LayoutTheme, colorScheme?: ColorScheme, rtl=true, translucentBackdrop=true) {
 const p = getLayoutTokens(theme, colorScheme);
+const glassActive = Boolean(p.isGlass && p.glass && translucentBackdrop);
+const navBg = glassActive ? p.glass!.nav : p.nav;
+const navBorder = glassActive ? p.glass!.border : p.line;
+const cardBg = glassActive ? p.glass!.card : p.panel;
+const cardBorder = glassActive ? p.glass!.border : p.line;
+const controlBg = glassActive ? p.glass!.cardAlt : p.panelAlt;
 return StyleSheet.create({
-  toolbar: {minHeight: 64, paddingHorizontal:16, borderBottomWidth:StyleSheet.hairlineWidth, borderColor:p.line, backgroundColor:p.nav, direction:'ltr'},
+  toolbar: {minHeight: 60, paddingHorizontal:16, borderBottomWidth:StyleSheet.hairlineWidth, borderColor:navBorder, backgroundColor:navBg, direction:'ltr', flexDirection:rtl?'row-reverse':'row'},
   screenHeading:{flexDirection:rtl?'row-reverse':'row',direction:'ltr',gap:12,alignItems:'flex-start'},
   dashboardSafe:{backgroundColor:p.homeVisual.dashboardBg},
   dashboardScroll:{paddingHorizontal:0,paddingVertical:0,gap:0},
-  dashboardTools:{width:'100%',maxWidth:540,alignSelf:'center',paddingHorizontal:22,paddingBottom:24,gap:8},
+  dashboardTools:{width:'100%',maxWidth:540,alignSelf:'center',paddingHorizontal:20,paddingBottom:24,gap:10},
   dashboardToolsNarrow:{paddingHorizontal:16},
   homePage:{width:'100%',maxWidth:640,alignSelf:'center'},
-  settingCard:{backgroundColor:p.panel,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,padding:14},
+  settingCard:{backgroundColor:p.panel,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,padding:16},
   mapSetting:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:12,paddingVertical:4},
   mapSettingDivider:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:12,paddingTop:12,marginTop:4,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:p.line},
-  settingTitle:{color:p.ink,fontSize:15,fontWeight:'700',lineHeight:21,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
-  sectionHeading:{color:p.ink,fontSize:17,fontWeight:'800',textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr',marginTop:4},
+  settingTitle:{color:p.ink,fontSize:15,fontWeight:'600',lineHeight:22,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
+  sectionHeading:{color:p.ink,fontSize:16,lineHeight:24,fontWeight:'600',textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr',marginTop:4},
   detectBadge:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:p.controlRadius,borderWidth:1},
   detectValid:{backgroundColor:p.accentSoft,borderColor:p.accent},
   detectInvalid:{backgroundColor:p.dangerSoft,borderColor:p.danger},
-  detectText:{flex:1,fontSize:13,lineHeight:20,fontWeight:'700',textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
+  detectText:{flex:1,fontSize:13,lineHeight:20,fontWeight:'600',textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
   detectValidText:{color:p.accent},
   loadingState:{paddingVertical:20,alignItems:'center',justifyContent:'center'},
-  emptyState:{alignItems:'center',justifyContent:'center',paddingVertical:24,paddingHorizontal:12,gap:6},
-  emptyTitle:{color:p.ink,fontSize:15,fontWeight:'700',textAlign:'center'},
+  emptyState:{alignItems:'center',justifyContent:'center',paddingVertical:24,paddingHorizontal:16,gap:8},
+  emptyTitle:{color:p.ink,fontSize:15,lineHeight:22,fontWeight:'600',textAlign:'center'},
   emptyNote:{color:p.muted,fontSize:13,lineHeight:20,textAlign:'center'},
-  selectedSubRow:{borderColor:p.accent,backgroundColor:p.panelAlt},
-  subscriptionInfo:{gap:3,marginBottom:8},
+  selectedSubRow:{borderColor:p.accent,backgroundColor:glassActive?p.glass!.cardActive:p.panelAlt},
+  subscriptionInfo:{gap:4,marginBottom:8},
   subscriptionHeaderRow:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'space-between',gap:8},
-  subscriptionName:{color:p.ink,fontSize:15.5,fontWeight:'800',flex:1,minWidth:0},
-  selectedPill:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1,borderRadius:999,paddingHorizontal:8,paddingVertical:2,flexShrink:0},
-  selectedPillText:{color:p.accent,fontSize:11,fontWeight:'800'},
+  subscriptionName:{color:p.ink,fontSize:15.5,lineHeight:22,fontWeight:'600',flex:1,minWidth:0},
+  selectedPill:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1,borderRadius:8,paddingHorizontal:8,paddingVertical:2,flexShrink:0},
+  selectedPillText:{color:p.accent,fontSize:11.5,lineHeight:16,fontWeight:'600'},
   subscriptionCopy:{textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
-  subscriptionButtons:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',gap:6},
-  subscriptionUtilities:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',gap:6,marginTop:4,paddingTop:8,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:p.line},
+  subscriptionButtons:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',gap:8},
+  subscriptionUtilities:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',gap:8,marginTop:4,paddingTop:8,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:cardBorder},
   subscriptionButton:{flexBasis:'48%',flexGrow:1,flexShrink:0,minHeight:44,paddingVertical:6},
-  subscriptionUtility:{flexBasis:'30%',flexGrow:1,flexShrink:0,minHeight:44,paddingVertical:6,backgroundColor:p.panelAlt},
+  subscriptionUtility:{flexBasis:'30%',flexGrow:1,flexShrink:0,minHeight:44,paddingVertical:6,backgroundColor:controlBg},
   subscriptionPrimary:{backgroundColor:p.accent,borderColor:p.accent},
-  subscriptionPrimaryText:{color:p.actionInk,fontWeight:'800'},
+  subscriptionPrimaryText:{color:p.actionInk,fontWeight:'600'},
   subscriptionButtonStacked:{flexBasis:'auto',alignSelf:'stretch'},
   subscriptionButtonLabel:{flexShrink:1},
   subscriptionAction:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1.5},
-  brandLockup:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7},
+  brandLockup:{flex:1,minWidth:0,flexDirection:rtl?'row-reverse':'row',alignItems:'center',gap:10},
   brandMark:{width:32,height:32,borderRadius:9},
-  toolbarActions:{flexDirection:'row',gap:6},
-  toolbarIcon:{width:44,minHeight:44,borderRadius:p.controlRadius,borderWidth:1,borderColor:p.line,backgroundColor:p.panelAlt,alignItems:'center',justifyContent:'center'},
-  homeLinks:{gap:10},
+  toolbarActions:{flexDirection:rtl?'row-reverse':'row',gap:8},
+  toolbarIcon:{width:44,minHeight:44,borderRadius:p.controlRadius,borderWidth:1,borderColor:cardBorder,backgroundColor:controlBg,alignItems:'center',justifyContent:'center'},
+  homeLinks:{gap:12},
   libraryActions:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8},
   libraryStack:{flexDirection:'column'},
-  libraryControl:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:7,flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,
-    alignItems:'center',justifyContent:'center',paddingHorizontal:10,paddingVertical:6,backgroundColor:p.panelAlt,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius},
+  libraryControl:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8,flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,
+    alignItems:'center',justifyContent:'center',paddingHorizontal:12,paddingVertical:6,backgroundColor:controlBg,borderWidth:1,borderColor:cardBorder,borderRadius:p.controlRadius},
   libraryControlActive:{backgroundColor:p.accentSoft,borderColor:p.accent,borderWidth:1.5},
-  libraryControlLabel:{color:p.ink,fontSize:13,fontWeight:'700',textAlign:'center',flexShrink:1},
-  libraryControlActiveLabel:{color:p.accent,fontWeight:'800'},
+  libraryControlLabel:{color:p.ink,fontSize:13,fontWeight:'600',textAlign:'center',flexShrink:1},
+  libraryControlActiveLabel:{color:p.accent,fontWeight:'600'},
   libraryGlyph:{color:p.accent},
-  libraryPressed:{opacity:.72},
-  librarySummary:{padding:14,gap:10},
-  bulkProgressTrack:{height:4,borderRadius:999,backgroundColor:p.field,overflow:'hidden',alignItems:rtl?'flex-end':'flex-start'},
-  bulkProgressFill:{height:'100%',borderRadius:999,backgroundColor:p.accent},
-  libraryGrid:{gap:10},
-  libraryGridRow:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:10,alignItems:'stretch'},
+  libraryPressed:{opacity:.74},
+  librarySummary:{padding:16,gap:12},
+  bulkProgressTrack:{height:4,borderRadius:2,backgroundColor:p.field,overflow:'hidden',alignItems:rtl?'flex-end':'flex-start'},
+  bulkProgressFill:{height:'100%',borderRadius:2,backgroundColor:p.accent},
+  libraryGrid:{gap:12},
+  libraryGridRow:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:12,alignItems:'stretch'},
   libraryGridCell:{flex:1,minWidth:0},
   libraryGridSpacer:{flex:1},
-  libraryInfoBanner:{backgroundColor:p.panelAlt,borderColor:p.line,borderWidth:1,borderRadius:p.surfaceRadius,paddingHorizontal:14,paddingVertical:12,gap:4},
+  libraryInfoBanner:{backgroundColor:controlBg,borderColor:cardBorder,borderWidth:1,borderRadius:p.surfaceRadius,paddingHorizontal:16,paddingVertical:12,gap:4},
   libraryHeading:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:8,alignItems:'center'},
   libraryHeadingTitle:{flex:1,minWidth:0,fontSize:17},
-  libraryCounter:{backgroundColor:p.accentSoft,borderColor:p.line,borderWidth:1,borderRadius:999,paddingHorizontal:9,paddingVertical:3,alignItems:'center',justifyContent:'center'},
-  libraryCounterLabel:{color:p.accent,fontWeight:'800',fontSize:12,includeFontPadding:false},
+  libraryCounter:{backgroundColor:p.accentSoft,borderColor:cardBorder,borderWidth:1,borderRadius:8,paddingHorizontal:8,paddingVertical:4,alignItems:'center',justifyContent:'center'},
+  libraryCounterLabel:{color:p.accent,fontWeight:'600',fontSize:12,includeFontPadding:false,fontVariant:['tabular-nums']},
   libraryHint:{color:p.muted,fontSize:12.5,lineHeight:20,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr'},
-  librarySort:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:4,padding:3,borderWidth:1,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:p.field},
-  librarySortOption:{flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,paddingHorizontal:6,paddingVertical:4,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'transparent',borderRadius:Math.max(4,p.controlRadius-3)},
+  librarySort:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',gap:4,padding:4,borderWidth:1,borderColor:cardBorder,borderRadius:p.controlRadius,backgroundColor:p.field},
+  librarySortOption:{flexGrow:1,flexShrink:1,flexBasis:0,minWidth:0,minHeight:44,paddingHorizontal:6,paddingVertical:4,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'transparent',borderRadius:Math.max(4,p.controlRadius-4)},
   librarySortActive:{backgroundColor:p.accentSoft,borderColor:p.accent},
   librarySquareCard:{width:'100%',minHeight:136,borderWidth:1,overflow:'hidden',alignItems:'stretch',justifyContent:'center'},
   librarySquareAspect:{aspectRatio:1,minHeight:148},
-  librarySquareDetails:{flex:1,width:'100%',paddingHorizontal:10,paddingVertical:11,alignItems:'center',justifyContent:'center',gap:5},
+  librarySquareDetails:{flex:1,width:'100%',paddingHorizontal:12,paddingVertical:12,alignItems:'center',justifyContent:'center',gap:6},
   librarySquareAction:{alignSelf:'stretch',marginTop:4},
   librarySquareCopy:{width:'100%',alignItems:'center',justifyContent:'center',gap:2},
-  librarySquareName:{color:p.ink,fontSize:15,lineHeight:21,fontWeight:'800',textAlign:'center',alignSelf:'stretch',writingDirection:'auto'},
+  librarySquareName:{color:p.ink,fontSize:15,lineHeight:21,fontWeight:'600',textAlign:'center',alignSelf:'stretch',writingDirection:'auto'},
   librarySquareSub:{color:p.muted,fontSize:12,lineHeight:17,textAlign:'center',alignSelf:'stretch',writingDirection:rtl?'rtl':'ltr'},
-  librarySquarePills:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',maxWidth:'100%',alignSelf:'center',justifyContent:'center',gap:5,marginTop:2},
-  libraryName:{color:p.ink,fontSize:15,fontWeight:'800',textAlign:rtl?'right':'left',writingDirection:'auto'},
-  libraryPillBadge:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'center',gap:5,paddingHorizontal:9,paddingVertical:3,borderWidth:1,borderRadius:999,maxWidth:'100%'},
+  librarySquarePills:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',flexWrap:'wrap',maxWidth:'100%',alignSelf:'center',justifyContent:'center',gap:6,marginTop:2},
+  libraryName:{color:p.ink,fontSize:15,lineHeight:22,fontWeight:'600',textAlign:rtl?'right':'left',writingDirection:'auto'},
+  libraryPillBadge:{direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'center',gap:5,paddingHorizontal:8,paddingVertical:3,borderWidth:1,borderRadius:8,maxWidth:'100%'},
   libraryStatusDot:{width:6,height:6,borderRadius:3},
-  libraryPillText:{fontSize:11.5,lineHeight:16,fontWeight:'800',textAlign:'center',includeFontPadding:false,fontVariant:['tabular-nums']},
+  libraryPillText:{fontSize:11.5,lineHeight:16,fontWeight:'600',textAlign:'center',includeFontPadding:false,fontVariant:['tabular-nums']},
   librarySelectedBadge:{borderColor:p.accent,backgroundColor:p.accentSoft},
   librarySelectedText:{color:p.accent},
-  probeResultBadge:{alignSelf:rtl?'flex-end':'flex-start',paddingHorizontal:10,paddingVertical:5,borderWidth:1,borderRadius:999},
+  probeResultBadge:{alignSelf:rtl?'flex-end':'flex-start',paddingHorizontal:10,paddingVertical:6,borderWidth:1,borderRadius:10},
 
-  errorCard:{padding:12,borderRadius:p.controlRadius,backgroundColor:p.dangerSoft},
+  errorCard:{padding:12,borderRadius:p.controlRadius,backgroundColor:p.dangerSoft,borderWidth:1,borderColor:p.danger},
   topRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12},
-  compact: {alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 48, paddingHorizontal: 10, borderWidth: 1, borderColor: p.line, backgroundColor: p.panel, borderRadius: p.controlRadius},
-  compactText: {color: p.ink, fontWeight: '700', fontSize: 13},
-  managerButton:{minWidth:58,maxWidth:112,paddingHorizontal:11},
+  compact: {alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 48, paddingHorizontal: 12, borderWidth: 1, borderColor: cardBorder, backgroundColor: controlBg, borderRadius: p.controlRadius},
+  compactText: {color: p.ink, fontWeight: '600', fontSize: 13},
+  managerButton:{minWidth:56,maxWidth:112,paddingHorizontal:12},
   managerLabel:{textAlign:'center',textAlignVertical:'center',includeFontPadding:false},
   safe: {flex: 1, backgroundColor: p.page},
   fill: {flex: 1},
-  page: {flexGrow: 1, padding: 20, gap: 12},
-  brand: {color: p.accent, fontWeight: '800', fontSize: 18,flexShrink:1},
-  title: {color: p.ink, fontWeight: '800', fontSize: 22, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', lineHeight: 31},
-  card: {backgroundColor: p.panel, borderColor: p.line, borderWidth: 1, borderRadius: p.surfaceRadius, padding: 18, gap: 7},
-  cardTitle: {color: p.ink, fontWeight: '700', fontSize: 19, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr'},
+  page: {flexGrow: 1, padding: 16, gap: 16},
+  brand: {color: p.ink, fontWeight: '600', fontSize: 17, lineHeight: 24, flexShrink:1},
+  title: {color: p.ink, fontWeight: '600', fontSize: 21, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', lineHeight: 30},
+  card: {backgroundColor: cardBg, borderColor: cardBorder, borderWidth: 1, borderRadius: p.surfaceRadius, padding: 16, gap: 12},
+  cardTitle: {color: p.ink, fontWeight: '600', fontSize: 17, lineHeight: 25, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr'},
   note: {color: p.muted, fontSize: 14, lineHeight: 23, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr'},
-  rowGroup: {gap: 7},
-  profileDetails: {flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', gap: 5},
+  rowGroup: {gap: 8},
+  profileDetails: {flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', gap: 4},
   savedName: {minHeight: 44, justifyContent: 'center', gap: 4},
-  subRow: {borderWidth: 1, borderColor: p.line, borderRadius: p.controlRadius, padding: 12, gap: 5, minHeight: 52},
-  subhead: {color: p.ink, fontSize: 17, fontWeight: '700', textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', marginTop: 10},
-  action: {alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: p.controlRadius, padding: 10, backgroundColor: p.accent},
-  secondary: {backgroundColor: p.panelAlt, borderColor: p.line, borderWidth: 1},
+  subRow: {borderWidth: 1, borderColor: cardBorder, borderRadius: p.controlRadius, padding: 12, gap: 8, minHeight: 52},
+  subhead: {color: p.ink, fontSize: 16, lineHeight: 24, fontWeight: '600', textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', marginTop: 8},
+  action: {alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: p.controlRadius, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: p.accent},
+  secondary: {backgroundColor: controlBg, borderColor: cardBorder, borderWidth: 1},
   dangerAction: {backgroundColor: p.dangerSoft, borderColor: p.danger, borderWidth: 1},
-  actionText: {color: p.actionInk, fontWeight: '800', fontSize: 15},
+  actionText: {color: p.actionInk, fontWeight: '600', fontSize: 15},
   secondaryText: {color: p.ink},
   dangerActionText: {color: p.danger},
   pressed: {opacity: 0.78},
-  engines: {direction: 'ltr', flexDirection: rtl?'row-reverse':'row', gap: 10},
-  savedActions: {flexWrap: 'wrap', gap: 6},
+  engines: {direction: 'ltr', flexDirection: rtl?'row-reverse':'row', gap: 8},
+  savedActions: {flexWrap: 'wrap', gap: 8},
   savedCompact: {flexBasis:90,flexGrow:1,flexShrink:0},
-  engine: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderColor: p.line, borderWidth: 1, borderRadius: p.controlRadius},
+  engine: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderColor: cardBorder, borderWidth: 1, borderRadius: p.controlRadius, backgroundColor: controlBg},
   selected: {backgroundColor: p.accentSoft, borderColor: p.accent},
   disabled: {opacity: 0.55},
-  engineLabel: {color: p.ink, fontWeight: '700', flexShrink: 1},
+  engineLabel: {color: p.ink, fontWeight: '600', flexShrink: 1},
   small: {color: p.muted, fontSize: 12.5, lineHeight: 19},
-  field: {gap: 5},
+  field: {gap: 6},
   fieldHeader: {direction:'ltr',flexDirection:rtl?'row-reverse':'row',alignItems:'center',justifyContent:'space-between',gap:8},
   fieldLabel: {color:p.muted,fontSize:13.5,lineHeight:21,textAlign:rtl?'right':'left',writingDirection:rtl?'rtl':'ltr',flex:1,minWidth:0},
   clearButton: {minHeight:32,paddingHorizontal:8,justifyContent:'center'},
-  clearButtonText: {color:p.accent,fontSize:12.5,fontWeight:'700'},
+  clearButtonText: {color:p.accent,fontSize:12.5,fontWeight:'600'},
   placeholder: {color: p.muted},
   input: {color: p.ink, backgroundColor: p.field, borderColor: p.line, borderWidth: 1, borderRadius: p.controlRadius, minHeight: 48, padding: 12, textAlign: 'left'},
   inputFocused: {borderColor: p.accent, borderWidth: 1.5},
   multiline: {height: 128, textAlignVertical: 'top'},
-  error: {color: p.danger, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', lineHeight: 23},
+  error: {color: p.danger, textAlign: rtl?'right':'left', writingDirection: rtl?'rtl':'ltr', lineHeight: 22},
 });
 }
 const VpnStyles = React.createContext(makeStyles('neon'));

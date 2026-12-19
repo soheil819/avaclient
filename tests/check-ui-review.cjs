@@ -18,29 +18,55 @@ assert.equal(hints.flagCountry('🇩🇪 Germany TN 2'), 'DE');
 assert.equal(typeof ordUsage.ordinarySubscriptionUsage, 'function');
 assert.equal(typeof vpnSub.awaitingVpn, 'function');
 
-// 2. WCAG contrast check across all 16 Neon/Atlas × colorScheme combinations
+// 2. WCAG contrast check across all 24 Neon/Atlas/Glass × colorScheme combinations
 const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const luma = (hex) =>
-  channels(hex)
+const lumaRgb = (rgb) =>
+  rgb
     .map((c) => c / 255)
     .map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
     .reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
-const contrast = (a, b) => {
-  const x = luma(a);
-  const y = luma(b);
+const contrastRgb = (a, b) => {
+  const x = lumaRgb(a);
+  const y = lumaRgb(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
+const contrast = (a, b) => contrastRgb(channels(a), channels(b));
+const parseRgba = (s) => {
+  const m = s.match(/^rgba\((\d+),(\d+),(\d+),([0-9.]+)\)$/);
+  assert.ok(m, `Expected rgba() color, got ${s}`);
+  return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+};
+const compositeOver = (fgRgba, bgHex) => {
+  const bg = channels(bgHex);
+  const a = fgRgba[3];
+  return [0, 1, 2].map((i) => Math.round(fgRgba[i] * a + bg[i] * (1 - a)));
+};
 
-for (const layout of ['neon', 'atlas']) {
+for (const layout of theme.layoutThemeIds) {
   for (const scheme of theme.colorSchemes) {
     const p = theme.getLayoutTokens(layout, scheme.id);
     assert.ok(contrast(p.ink, p.page) >= 7, `${layout}/${scheme.id} ink/page contrast`);
     assert.ok(contrast(p.ink, p.panel) >= 7, `${layout}/${scheme.id} ink/panel contrast`);
     assert.ok(contrast(p.muted, p.panel) >= 4.5, `${layout}/${scheme.id} muted/panel contrast`);
+    assert.ok(contrast(p.muted, p.raised) >= 4.5, `${layout}/${scheme.id} muted/raised contrast`);
     assert.ok(contrast(p.actionInk, p.accent) >= 4.5, `${layout}/${scheme.id} actionInk/accent contrast`);
+    assert.ok(contrast(p.accent, p.accentSoft) >= 4.5, `${layout}/${scheme.id} accent/accentSoft contrast`);
     assert.ok(contrast(p.danger, p.dangerSoft) >= 4.5, `${layout}/${scheme.id} danger/dangerSoft contrast`);
     assert.equal(p.surfaceRadius, 18, `${layout}/${scheme.id} structural surfaceRadius consistency`);
     assert.equal(p.controlRadius, 16, `${layout}/${scheme.id} structural controlRadius consistency`);
+    for (const tone of ['connected', 'good', 'medium', 'bad', 'muted']) {
+      const lc = theme.getLatencyColors(p, tone);
+      assert.ok(contrast(lc.text, lc.bg) >= 4.5, `${layout}/${scheme.id} latency ${tone} contrast`);
+    }
+    if (p.isGlass) {
+      assert.ok(p.glass, `${layout}/${scheme.id} glass tokens present`);
+      const cardRgba = parseRgba(p.glass.card);
+      for (const backdrop of [p.page, p.homeVisual.mapLandDot]) {
+        const composited = compositeOver(cardRgba, backdrop);
+        assert.ok(contrastRgb(channels(p.ink), composited) >= 7, `glass/${scheme.id} composited ink contrast over ${backdrop}`);
+        assert.ok(contrastRgb(channels(p.muted), composited) >= 4.5, `glass/${scheme.id} composited muted contrast over ${backdrop}`);
+      }
+    }
   }
 }
 
@@ -173,4 +199,12 @@ for (const file of [
   assert.doesNotMatch(src, /<<<<<<<|=======|>>>>>>>/, `${file} has no conflict markers`);
 }
 
-console.log('UI review checks passed: pure TS modules, 16-theme WCAG contrast, dashboard/orb/protocol/settings invariants, reduced motion, and StyleSheet integrity verified.');
+// 10. Verify restrained Unslop typography & Glass / RTL/LTR wiring
+assert.match(read('SharedSettings.tsx'), /id:\s*'glass'/);
+assert.match(read('SharedSettings.tsx'), /ava-theme-layout-/);
+assert.match(read('App.tsx'), /resolveStoredTheme\(/);
+assert.doesNotMatch(read('App.tsx'), /shadowColor:\s*palette\.accent/, 'App.tsx must not use colored accent shadows on cards or buttons');
+assert.match(read('VpnWorkspace.tsx'), /opaqueFallback=\{!mapBackground\}/);
+assert.match(read('AvaConnectionOrb.tsx'), /Easing\.bezier\(0\.22,1,0\.36,1\)/);
+
+console.log('UI review checks passed: pure TS modules, 24-theme WCAG & Glass composited contrast, dashboard/orb/protocol/settings invariants, reduced motion, and StyleSheet integrity verified.');

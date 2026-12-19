@@ -1,0 +1,1 @@
+Refined the Android interface in light and dark modes across all palettes, and added an optional Glass theme with a readable fallback. Improved spacing, typography, and Persian RTL and English LTR presentation.

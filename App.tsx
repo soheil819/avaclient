@@ -1,7 +1,7 @@
 import {defaultAppLanguage, formatLocale, isAppLanguage, isRtlLanguage, type AppLanguage} from './AppLanguage';
 import {adminSentence, adminUi} from './AdminTranslations';
 import {AvaTypography, ControlLabel, Text as NativeText, TextInput as NativeTextInput, avaFontFamily, kurdishFontFamily} from './AvaText';
-import { defaultColorScheme, getLayoutTokens, isColorScheme, type ActiveLayoutPalette, type ColorScheme, type LayoutTheme } from './AvaTheme';
+import { defaultColorScheme, defaultLayoutTheme, getLayoutTokens, resolveCardSurface, resolveStoredTheme, type ActiveLayoutPalette, type ColorScheme, type LayoutTheme } from './AvaTheme';
 import HeaderControl from './HeaderControl';
 import SharedSettings, { type ThemeSettingsProps } from './SharedSettings';
 import { XraySettingsProvider } from './XraySettings';
@@ -908,7 +908,7 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
   const runtimeVersion = statuses.find(item => item.id === 'local')?.app_version;
   const renderOverview = () => (
     <>
-      <View style={[styles.overviewHero, { backgroundColor: palette.hero, borderColor: layoutTheme === 'atlas' ? palette.hero : palette.line, borderRadius: palette.surfaceRadius }, isRtlLanguage(language) && styles.rtl]}>
+      <View style={[styles.overviewHero, { backgroundColor: palette.hero, borderColor: palette.isDark ? palette.line : palette.hero, borderRadius: palette.surfaceRadius }, isRtlLanguage(language) && styles.rtl]}>
         <View style={styles.overviewCopy}>
           <Text style={[styles.overviewEyebrow, isFa && styles.rtlText, { color: palette.heroMuted }]}>{t.networkOverview}</Text>
           <Text style={[styles.overviewTitle, isFa && styles.rtlText, { color: palette.heroInk }]}>{adminUi(language, 'وضعیت زیرساخت در یک نگاه', 'Your network at a glance')}</Text>
@@ -928,17 +928,17 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
         const bytes = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value >= 1073741824 ? `${(value / 1073741824).toFixed(1)} GB` : `${(value / 1048576).toFixed(1)} MB` : '—';
         const rate = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB/s` : `${(value / 1024).toFixed(1)} KB/s` : '—';
         return <Card key={String(server.id || index)}><View style={[styles.sectionHeader, isRtlLanguage(language) && styles.rtl]}><Text style={styles.rowTitle}>{server.id === 'local' ? t.local : server.name || server.id}</Text><Text style={styles.muted}>{server.reachable === true ? t.active : server.reachable === false ? t.down : '—'}</Text></View>
-          <View style={styles.resourceGrid}>{[['CPU', sample.cpu_percent, `Load · ${typeof sample.load_1m === 'number' ? sample.load_1m.toFixed(2) : '—'}`], ['RAM', sample.memory_percent, `${bytes(sample.memory_used_bytes)} / ${bytes(sample.memory_total_bytes)}`], ['Swap', sample.swap_percent, `${bytes(sample.swap_used_bytes)} / ${bytes(sample.swap_total_bytes)}`], [`Disk ${sample.disk_mount || '/'}`, sample.disk_percent, `${bytes(sample.disk_used_bytes)} / ${bytes(sample.disk_total_bytes)}`]].map(([label, percent, description]) => <View key={String(label)} style={styles.resourceCell}><View style={styles.resourceHeading}><Text style={styles.fieldLabel}>{label}</Text><Text style={styles.rowTitle}>{format(percent)}{typeof percent === 'number' && percent >= 85 ? (adminUi(language, ' · بالا', ' · High')) : ''}</Text></View><View style={[styles.resourceTrack, { backgroundColor: palette.raised }]}><View style={[styles.resourceFill, { backgroundColor: typeof percent === 'number' && percent >= 85 ? palette.danger : palette.accent, width: `${typeof percent === 'number' ? Math.min(100, Math.max(0, percent)) : 0}%` }]} /></View><Text style={styles.muted}>{description}</Text></View>)}</View>
-          <View style={[styles.resourceNetwork, { backgroundColor: palette.panelAlt }]}><Text style={styles.muted}>{(sample.net_interfaces || []).join(', ') || 'Network'}</Text><Text style={styles.rowTitle}>↓ {rate(sample.download_bytes_per_sec)}    ↑ {rate(sample.upload_bytes_per_sec)}</Text></View>
+          <View style={styles.resourceGrid}>{[['CPU', sample.cpu_percent, `Load · ${typeof sample.load_1m === 'number' ? sample.load_1m.toFixed(2) : '—'}`], ['RAM', sample.memory_percent, `${bytes(sample.memory_used_bytes)} / ${bytes(sample.memory_total_bytes)}`], ['Swap', sample.swap_percent, `${bytes(sample.swap_used_bytes)} / ${bytes(sample.swap_total_bytes)}`], [`Disk ${sample.disk_mount || '/'}`, sample.disk_percent, `${bytes(sample.disk_used_bytes)} / ${bytes(sample.disk_total_bytes)}`]].map(([label, percent, description]) => <View key={String(label)} style={styles.resourceCell}><View style={[styles.resourceHeading, isFa && styles.rtl]}><Text style={styles.fieldLabel}>{label}</Text><Text style={styles.rowTitle}>{format(percent)}{typeof percent === 'number' && percent >= 85 ? (adminUi(language, ' · بالا', ' · High')) : ''}</Text></View><View style={[styles.resourceTrack, { backgroundColor: palette.raised, alignItems: isFa ? 'flex-end' : 'flex-start' }]}><View style={[styles.resourceFill, { backgroundColor: typeof percent === 'number' && percent >= 85 ? palette.danger : palette.accent, width: `${typeof percent === 'number' ? Math.min(100, Math.max(0, percent)) : 0}%` }]} /></View><Text style={styles.muted}>{description}</Text></View>)}</View>
+          <View style={[styles.resourceNetwork, { backgroundColor: palette.panelAlt, borderRadius: Math.max(8, palette.controlRadius - 4) }]}><Text style={styles.muted}>{(sample.net_interfaces || []).join(', ') || 'Network'}</Text><Text style={styles.rowTitle}>↓ {rate(sample.download_bytes_per_sec)}    ↑ {rate(sample.upload_bytes_per_sec)}</Text></View>
           <Text style={styles.muted}>{typeof sample.uptime_seconds === 'number' ? `${adminUi(language, 'زمان فعالیت', 'Uptime')}: ${Math.floor(sample.uptime_seconds / 86400)}d ${Math.floor(sample.uptime_seconds % 86400 / 3600)}h` : ''}{sample.checked_at ? ` · ${new Date(sample.checked_at * 1000).toLocaleTimeString()}` : ''}</Text>
         </Card>;
       })}
-      <Text style={styles.sectionTitle}>{t.servers}</Text>
+      <Text style={[styles.sectionTitle, isFa && styles.rtlText]}>{t.servers}</Text>
       {servers.map((server) => {
         const status = statuses.find((item) => item.id === server.id);
         return <Card key={server.id}><Text style={styles.rowTitle}>{server.name || server.id}</Text><Text style={styles.muted}>{server.host || t.local} · {statusLabel(status?.reachable)}</Text></Card>;
       })}
-      <Text style={styles.sectionTitle}>{t.tunnels}</Text>
+      <Text style={[styles.sectionTitle, isFa && styles.rtlText]}>{t.tunnels}</Text>
       {tunnels.slice(0, 8).map((tunnel, index) => <Card key={`${tunnel.server_id}-${tunnel.id}-${index}`}><Text style={styles.rowTitle}>{tunnel.id}</Text><Text style={styles.muted}>{tunnel.type || tunnel.transport || 'Tunnel'} · {tunnelHealth(tunnel.health?.state)}</Text></Card>)}
     </>
   );
@@ -1085,12 +1085,12 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
     return <>
       <Text style={[styles.sectionTitle, isFa && styles.rtlText]}>{adminUi(language, 'مصرف ترافیک', 'Traffic usage')}</Text>
       <Text style={[styles.muted, { marginBottom: 12 }]}>{adminUi(language, 'نمودار سرعت از زمان باز کردن این صفحه نمونه می‌گیره. آمار حجم، شمارندهٔ تجمعیه.', 'Rate charts collect samples while this page is open. Volumes are cumulative counters.')}</Text>
-      <Text style={styles.fieldLabel}>{adminUi(language, 'انتخاب چند سرور', 'Select servers')}</Text>
-      <View style={[styles.actionRow, { marginTop: 0 }]}>
+      <Text style={[styles.fieldLabel, isFa && styles.rtlText]}>{adminUi(language, 'انتخاب چند سرور', 'Select servers')}</Text>
+      <View style={[styles.actionRow, isFa && styles.rtl, { marginTop: 0 }]}>
         <Button label={adminUi(language, 'همه', 'All')} onPress={() => setUsageServers(serverIds)} />
         <Button label={adminUi(language, 'پاک‌کردن', 'Clear')} onPress={() => setUsageServers([])} />
       </View>
-      <View style={[styles.tunnelTypeGrid, { marginBottom: 12 }]}>
+      <View style={[styles.tunnelTypeGrid, isFa && styles.rtl, { marginBottom: 12 }]}>
         {serverIds.map(id => <Pressable key={id} accessibilityRole="checkbox" accessibilityState={{ checked: selected.has(id) }} onPress={() => setUsageServers(current => {
           const next = new Set(current || serverIds);
           if (next.has(id)) next.delete(id); else next.add(id);
@@ -1130,10 +1130,10 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
             .flatMap(([name,items])=>items.length?[{label:name,
               rx:items.reduce((sum,item)=>sum+(finiteMetric(item.traffic?.received_bytes)??0),0),
               tx:items.reduce((sum,item)=>sum+(finiteMetric(item.traffic?.sent_bytes)??0),0)}]:[])} />
-          <Text style={styles.sectionTitle}>{t.tunnels}</Text>
+          <Text style={[styles.sectionTitle, isFa && styles.rtlText]}>{t.tunnels}</Text>
           {serverTunnels.map((item, index) => <View key={`t-${item.id}-${index}`} style={styles.usageRow}><View style={styles.grow}><Text style={styles.rowTitle}>{item.id}</Text><Text style={styles.muted}>{adminUi(language, 'دریافت', 'Received')} {bytes(item.traffic?.received_bytes)} · {adminUi(language, 'ارسال', 'Sent')} {bytes(item.traffic?.sent_bytes)}</Text></View><Text style={styles.rowTitle}>{bytes(counter(item.traffic))}</Text></View>)}
           {serverTunnels.length === 0 && <Text style={styles.muted}>{adminUi(language, 'شمارندهٔ تونلی موجود نیست.', 'No tunnel counters available.')}</Text>}
-          <Text style={styles.sectionTitle}>{t.forwards}</Text>
+          <Text style={[styles.sectionTitle, isFa && styles.rtlText]}>{t.forwards}</Text>
           {serverForwards.map((item, index) => <View key={`f-${item.id}-${index}`} style={styles.usageRow}><View style={styles.grow}><Text style={styles.rowTitle}>{item.id}</Text><Text style={styles.muted}>{adminUi(language, 'دریافت', 'Received')} {bytes(item.traffic?.received_bytes)} · {adminUi(language, 'ارسال', 'Sent')} {bytes(item.traffic?.sent_bytes)}</Text></View><Text style={styles.rowTitle}>{bytes(counter(item.traffic))}</Text></View>)}
           {!usagePending && serverForwards.length === 0 && <Text style={styles.muted}>{adminUi(language, 'شمارندهٔ فوروارد موجود نیست.', 'No forward counters available.')}</Text>}
         </Card>;
@@ -1180,7 +1180,7 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
 
   const outageTitle = adminUi(language, 'هشدارهای قطعی', 'Outage alerts');
   const renderOutages = () => <>
-    <Text accessibilityRole="header" style={styles.sectionTitle}>{outageTitle}</Text>
+    <Text accessibilityRole="header" style={[styles.sectionTitle, isFa && styles.rtlText]}>{outageTitle}</Text>
     {Platform.OS==='android' && outageMonitor && <Card>
       {!outageMonitor.paired ? <Text style={styles.muted}>{adminUi(language,'بعد از به‌روزرسانی پنل، برای فعال کردن اعلان‌ها یک بار دوباره وارد حساب شو.','After updating the panel, sign in once again to enable phone alerts.')}</Text> : <>
         <Text style={styles.muted}>{adminUi(language,'هشدارها مستقیم از پنل می‌رسن. اندروید برای پایش پس‌زمینه یک اعلان ثابت نشون می‌ده.','Alerts come directly from the panel. Android shows a persistent notification for background monitoring.')}</Text>
@@ -1255,12 +1255,12 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
       <ThemeContext.Provider value={palette}>
     <InsetsSafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: palette.page }]}>
       <ScreenHalo palette={palette} />
-      <StatusBar style={layoutTheme === 'atlas' ? 'dark' : 'light'} />
+      <StatusBar style={palette.isDark ? 'light' : 'dark'} />
       <AppHeader language={language} baseUrl={baseUrl} panelLabel={role ? t.connected : t.panelAddress} brandSubtitle={t.controlCenter} runtimeVersion={runtimeVersion} palette={palette} onOpenSettings={() => { Keyboard.dismiss(); setSettingsStart('appearance'); setAppSettingsOpen(true); }} onSwitchMode={onExitMode} onToggleLanguage={() => { Keyboard.dismiss(); setSettingsStart('language'); setAppSettingsOpen(true); }} />
       {!baseUrl ? <KeyboardAvoidingView style={styles.keyboardPage} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets.top + 78}>
         <ScrollView contentContainerStyle={[styles.authPage,{paddingBottom:Math.max(34,insets.bottom+12)}]} keyboardShouldPersistTaps="handled">
         <AuthIntro rtl={isRtlLanguage(language)} eyebrow={t.secureAccess} title={t.addressTitle} subtitle={t.addressHint} />
-        <View style={[styles.authCard, { backgroundColor: palette.panel, borderColor: palette.line, borderRadius: palette.surfaceRadius, shadowColor: palette.accent, shadowOpacity: layoutTheme === 'atlas' ? 0 : 0.1, elevation: layoutTheme === 'atlas' ? 0 : 4 }]}>
+        <View style={[styles.authCard, { backgroundColor: palette.isGlass && palette.glass ? palette.glass.sheet : palette.panel, borderColor: palette.isGlass && palette.glass ? palette.glass.border : palette.line, borderRadius: palette.surfaceRadius }, !palette.isDark && styles.lightCardElevation]}>
           <Field label={t.panelAddress} rtl={isRtlLanguage(language)} ltrValue value={addressDraft} onChangeText={setAddressDraft} keyboardType="url" onSubmit={() => void submitAddress()} />
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
           <Button primary label={t.saveAddress} onPress={() => void submitAddress()} />
@@ -1270,11 +1270,11 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
       </KeyboardAvoidingView> : !role ? <KeyboardAvoidingView style={styles.keyboardPage} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets.top + 78}>
         <ScrollView contentContainerStyle={[styles.authPage,{paddingBottom:Math.max(34,insets.bottom+12)}]} keyboardShouldPersistTaps="handled">
         <AuthIntro rtl={isRtlLanguage(language)} eyebrow={t.secureAccess} title={mfaChallenge ? t.mfa : t.login} subtitle={t.loginHint} />
-        <View style={[styles.authCard, { backgroundColor: palette.panel, borderColor: palette.line, borderRadius: palette.surfaceRadius, shadowColor: palette.accent, shadowOpacity: layoutTheme === 'atlas' ? 0 : 0.1, elevation: layoutTheme === 'atlas' ? 0 : 4 }]}>
+        <View style={[styles.authCard, { backgroundColor: palette.isGlass && palette.glass ? palette.glass.sheet : palette.panel, borderColor: palette.isGlass && palette.glass ? palette.glass.border : palette.line, borderRadius: palette.surfaceRadius }, !palette.isDark && styles.lightCardElevation]}>
           {!mfaChallenge && <><Field rtl={isRtlLanguage(language)} label={t.username} value={username} onChangeText={setUsername} /><Field rtl={isRtlLanguage(language)} label={t.password} value={password} onChangeText={setPassword} secureTextEntry onSubmit={() => void signIn()} /></>}
           {!!mfaChallenge && <Field rtl={isRtlLanguage(language)} label={t.mfa} value={mfaCode} onChangeText={setMfaCode} keyboardType="number-pad" ltrValue onSubmit={() => void signIn()} />}
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-          <Pressable accessibilityRole="button" accessibilityLabel={t.login} accessibilityState={{busy,disabled:busy}} disabled={busy} onPress={() => void signIn()} style={[styles.primaryButton, { backgroundColor: palette.accent, borderRadius: palette.controlRadius, shadowColor: palette.accent }, busy && styles.disabledButton]}>{busy ? <ActivityIndicator color={palette.actionInk} /> : <Text style={[styles.primaryText, { color: palette.actionInk }]}>{t.login}</Text>}</Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t.login} accessibilityState={{busy,disabled:busy}} disabled={busy} onPress={() => void signIn()} style={[styles.primaryButton, { backgroundColor: palette.accent, borderRadius: palette.controlRadius }, busy && styles.disabledButton]}>{busy ? <ActivityIndicator color={palette.actionInk} /> : <Text style={[styles.primaryText, { color: palette.actionInk }]}>{t.login}</Text>}</Pressable>
           <Button quiet label={t.panelAddress} onPress={() => { setBaseUrl(''); setError(''); }} />
         </View>
         <Text style={styles.secureNote}>{t.secureHint}</Text>
@@ -1292,7 +1292,7 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
           {bodyForTab()}
         </ScrollView>
       </>}
-      {!!role && <View accessibilityRole="tablist" style={[styles.bottomNav, isFa && styles.rtl, {backgroundColor: palette.nav, borderTopColor: palette.line, paddingBottom: Math.max(insets.bottom, 8)}]}>
+      {!!role && <View accessibilityRole="tablist" style={[styles.bottomNav, isFa && styles.rtl, {backgroundColor: palette.isGlass && palette.glass ? palette.glass.nav : palette.nav, borderTopColor: palette.isGlass && palette.glass ? palette.glass.border : palette.line, paddingBottom: Math.max(insets.bottom, 8)}]}>
         {([...primaryTabs, 'more'] as (Tab | 'more')[]).map(key => {
           const selected = key === 'more' ? activeMore : key === 'tunnels' ? connectionTabs.includes(tab) : tab === key;
           const label = key === 'more' ? moreLabel : key === 'tunnels' ? (adminUi(language, 'شبکه', 'Network')) : tabName(key);
@@ -1330,7 +1330,7 @@ function AppContent({onExitMode, openOutages, onOutagesOpened, layoutTheme, colo
       </Modal>
       <Modal visible={form !== ''} animationType="slide" onRequestClose={closeForm} presentationStyle="fullScreen">
         <InsetsSafeAreaView style={[styles.safe, {backgroundColor: palette.panel}]}>
-          <StatusBar style={layoutTheme === 'atlas' ? 'dark' : 'light'} />
+          <StatusBar style={palette.isDark ? 'light' : 'dark'} />
           <View style={[styles.formHeader, isFa && styles.rtl, {borderColor: palette.line}]}>
           <Text style={[styles.sectionTitle, { color: palette.ink, flexShrink: 1 }]}>{form === 'server' ? t.addServer : form === 'forward' ? t.addForward : form === 'proxy' ? t.proxy : form === 'wireguard' ? 'WireGuard' : form === 'tunnel' ? (adminUi(language, 'ساخت تونل', 'Create tunnel')) : t.users}</Text><Button label={t.cancel} disabled={saving} onPress={closeForm} /></View>
         <KeyboardAvoidingView style={styles.keyboardPage} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -1403,7 +1403,7 @@ export default function App() {
 
   const settingsKey = 'avatun.appTheme.v1';
   const [{layoutTheme, colorScheme}, setTheme] = useState<{layoutTheme: LayoutTheme; colorScheme: ColorScheme}>({
-    layoutTheme: 'neon',
+    layoutTheme: defaultLayoutTheme,
     colorScheme: defaultColorScheme,
   });
   const changedTheme = useRef(false);
@@ -1412,16 +1412,7 @@ export default function App() {
     void AsyncStorage.multiGet([settingsKey, 'avatun.layoutTheme']).then((rows) => {
       if (!active || changedTheme.current) return;
       const [[, saved], [, legacy]] = rows;
-      let nextLayout: LayoutTheme = legacy === 'atlas' ? 'atlas' : 'neon';
-      let nextColor: ColorScheme = defaultColorScheme;
-      try {
-        const data = saved ? JSON.parse(saved) : null;
-        if (data?.layoutTheme === 'neon' || data?.layoutTheme === 'atlas') nextLayout = data.layoutTheme;
-        if (isColorScheme(data?.colorScheme)) nextColor = data.colorScheme;
-      } catch {
-        // Retain the old layout preference if stored appearance is corrupt.
-      }
-      setTheme({layoutTheme: nextLayout, colorScheme: nextColor});
+      setTheme(resolveStoredTheme(saved, legacy));
     }).catch(() => undefined);
     return () => { active = false; };
   }, []);
@@ -1444,116 +1435,118 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#07100f' },
-  header: {paddingHorizontal:14,paddingVertical:10,borderBottomWidth:1,gap:8},
-  headerTop: {direction:'ltr',flexDirection:'row',alignItems:'center',gap:10},
-  headerMeta: {direction:'ltr',flexDirection:'row',alignItems:'center',gap:8,borderRadius:12,paddingHorizontal:10,paddingVertical:6},
+  header: {paddingHorizontal:16,paddingVertical:12,borderBottomWidth:StyleSheet.hairlineWidth,gap:8},
+  headerTop: {direction:'ltr',flexDirection:'row',alignItems:'center',gap:12},
+  headerMeta: {direction:'ltr',flexDirection:'row',alignItems:'center',gap:8,borderRadius:12,paddingHorizontal:12,paddingVertical:6},
   headerHost: {flex:1,minWidth:0,fontFamily:'sans-serif',fontSize:12,writingDirection:'ltr'},
-  headerMetaLabel: {fontSize:12,fontWeight:'700',flexShrink:1},
-  headerMetaVersion: {fontSize:11,fontFamily:'sans-serif',flexShrink:0},
+  headerMetaLabel: {fontSize:12,fontWeight:'600',flexShrink:1},
+  headerMetaVersion: {fontSize:11.5,fontFamily:'sans-serif',flexShrink:0},
   rtl: { flexDirection: 'row-reverse' },
-  headerBrand: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 11 },
-  headerActions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  logoTile: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#103d3c', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#1f7770' },
-  logoLetter: { color: '#75f0d0', fontSize: 19, fontWeight: '900' },
-  brand: { color: '#1b201d', fontSize: 19, fontWeight: '800', letterSpacing: 0.3 },
-  muted: { color: '#687b80', fontSize: 12, marginTop: 4 },
+  headerBrand: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerActions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  logoTile: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#103d3c', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#1f7770' },
+  logoLetter: { color: '#75f0d0', fontSize: 18, fontWeight: '700' },
+  brand: { color: '#1b201d', fontSize: 18, lineHeight: 24, fontWeight: '600' },
+  muted: { color: '#687b80', fontSize: 12.5, lineHeight: 19, marginTop: 4 },
   langButton: { minWidth: 48, minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: '#2c3d4c', backgroundColor: '#101d28' },
-  langText: { color: '#d8e6ee', fontWeight: '700', fontSize: 13 },
-  themeButton: { minWidth: 54, height: 42, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1 },
-  themeButtonText: { fontWeight: '800', fontSize: 12 },
-  formHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 18, paddingBottom: 8, borderBottomWidth: 1},
-  formBody: {padding: 18, paddingBottom: 28},
-  formFooter: {flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 14, borderTopWidth: 1, alignItems: 'center'},
-  usageGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, marginBottom: 14 },
-  usageTile: {width: '48.5%', minHeight: 100, padding: 11, borderWidth: 1},
-  usageValue: {color: '#1b201d', fontSize: 20, fontWeight: '800'},
-  content: { flex: 1 }, keyboardPage: { flex: 1 }, contentInner: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 32 },
-  authPage: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 22, paddingTop: 30, paddingBottom: 34 },
+  langText: { color: '#d8e6ee', fontWeight: '600', fontSize: 13 },
+  themeButton: { minWidth: 54, height: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1 },
+  themeButtonText: { fontWeight: '600', fontSize: 12 },
+  formHeader: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth},
+  formBody: {padding: 16, paddingBottom: 28},
+  formFooter: {flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 16, borderTopWidth: StyleSheet.hairlineWidth, alignItems: 'center'},
+  usageGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginBottom: 16 },
+  usageTile: {width: '48.5%', minHeight: 100, padding: 12, borderWidth: 1},
+  usageValue: {color: '#1b201d', fontSize: 20, lineHeight: 26, fontWeight: '600', fontVariant: ['tabular-nums']},
+  content: { flex: 1 }, keyboardPage: { flex: 1 }, contentInner: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 },
+  authPage: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, paddingTop: 28, paddingBottom: 32 },
   authIntro: { marginBottom: 24 },
   authIntroRtl: { alignItems: 'flex-end' },
-  eyebrow: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7, paddingHorizontal: 11, backgroundColor: '#102d2c', borderRadius: 999, marginBottom: 17 },
+  eyebrow: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#102d2c', borderRadius: 10, marginBottom: 16 },
   eyebrowRtl: { alignSelf: 'flex-end', flexDirection: 'row-reverse' },
-  eyebrowDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#51d8b2' },
-  eyebrowText: { color: '#73e5c4', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
-  hero: { color: '#1b201d', fontSize: 28, fontWeight: '800', lineHeight: 38, marginBottom: 8 },
+  eyebrowDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#51d8b2' },
+  eyebrowText: { color: '#73e5c4', fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  hero: { color: '#1b201d', fontSize: 26, fontWeight: '600', lineHeight: 36, marginBottom: 8 },
   authSubtitle: { color: '#687b80', fontSize: 14, lineHeight: 23 },
-  authCard: { backgroundColor: '#f5f4ed', borderColor: '#d3d4ca', borderWidth: 1, borderRadius: 23, padding: 19, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 5 },
-  secureNote: { color: '#738594', fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 20, paddingHorizontal: 16 },
+  authCard: { backgroundColor: '#f5f4ed', borderColor: '#d3d4ca', borderWidth: 1, borderRadius: 18, padding: 20, overflow: 'hidden' },
+  lightCardElevation: { shadowColor: '#000000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  glassHighlight: { position: 'absolute', top: 0, left: 0, right: 0, height: 1 },
+  secureNote: { color: '#738594', fontSize: 12.5, lineHeight: 20, textAlign: 'center', marginTop: 20, paddingHorizontal: 16 },
   rtlText: { textAlign: 'right', writingDirection: 'rtl' },
   rtlInput: { textAlign: 'right', writingDirection: 'rtl' },
-  sectionTitle: { color: '#1b201d', fontSize: 18, fontWeight: '700', marginVertical: 12 },
+  sectionTitle: { color: '#1b201d', fontSize: 17, lineHeight: 26, fontWeight: '600', marginVertical: 12 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  overviewHero: { minHeight: 140, padding: 20, borderRadius: 3, backgroundColor: '#1d2523', borderWidth: 1, borderColor: '#28515b', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  heroDescription: { color: '#adc5c9', fontSize: 12, marginTop: 9 },
+  overviewHero: { minHeight: 136, padding: 20, borderRadius: 18, backgroundColor: '#1d2523', borderWidth: 1, borderColor: '#28515b', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
+  heroDescription: { color: '#adc5c9', fontSize: 13, lineHeight: 20, marginTop: 8 },
   overviewCopy: { flex: 1 },
-  overviewEyebrow: { color: '#7ca7b1', fontSize: 12, fontWeight: '600', marginBottom: 7 },
-  overviewTitle: { color: '#f1f7f8', fontSize: 21, fontWeight: '800' },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 10 },
+  overviewEyebrow: { color: '#7ca7b1', fontSize: 12, lineHeight: 18, fontWeight: '600', marginBottom: 6 },
+  overviewTitle: { color: '#f1f7f8', fontSize: 20, lineHeight: 28, fontWeight: '600' },
+  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 10 },
   statusPillOk: { backgroundColor: '#123d36' }, statusPillIdle: { backgroundColor: '#2b3035' },
-  statusDot: { width: 7, height: 7, borderRadius: 4 }, statusDotOk: { backgroundColor: '#5ee0b6' }, statusDotIdle: { backgroundColor: '#9eabb3' },
-  statusPillText: { fontSize: 11, fontWeight: '700' }, statusPillTextOk: { color: '#8aefd0' }, statusPillTextIdle: { color: '#c5cdd2' },
-  metrics: { flexDirection: 'row', gap: 10 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 }, statusDotOk: { backgroundColor: '#5ee0b6' }, statusDotIdle: { backgroundColor: '#9eabb3' },
+  statusPillText: { fontSize: 12, fontWeight: '600' }, statusPillTextOk: { color: '#8aefd0' }, statusPillTextIdle: { color: '#c5cdd2' },
+  metrics: { flexDirection: 'row', gap: 12 },
   metricsCompact: { flexDirection: 'column', gap: 0 },
-  metricCaption: { color: '#9bb0bd', fontSize: 11, fontWeight: '600', marginBottom: 8 },
-  metricValue: { color: '#1b201d', fontSize: 25, fontWeight: '800' }, green: { color: '#65e0bb' },
-  metricFoot: { color: '#748897', fontSize: 10, marginTop: 5 },
-  card: { backgroundColor: '#f5f4ed', borderColor: '#d3d4ca', borderWidth: 1, borderRadius: 3, padding: 16, marginBottom: 11, flex: 1 },
+  metricCaption: { color: '#9bb0bd', fontSize: 12, lineHeight: 18, fontWeight: '500', marginBottom: 6 },
+  metricValue: { color: '#1b201d', fontSize: 24, lineHeight: 30, fontWeight: '600', fontVariant: ['tabular-nums'] }, green: { color: '#65e0bb' },
+  metricFoot: { color: '#748897', fontSize: 12, lineHeight: 17, marginTop: 4, fontVariant: ['tabular-nums'] },
+  card: { backgroundColor: '#f5f4ed', borderColor: '#d3d4ca', borderWidth: 1, borderRadius: 18, padding: 16, marginBottom: 12, flex: 1, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, grow: { flex: 1 },
-  rowTitle: { color: '#1b201d', fontSize: 15, fontWeight: '700' },
+  rowTitle: { color: '#1b201d', fontSize: 15, lineHeight: 22, fontWeight: '600' },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  forwardActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 12, marginTop: 16, alignItems: 'stretch' },
+  forwardActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 12, marginTop: 16, alignItems: 'stretch' },
   forwardActionButton: { minWidth: 112, minHeight: 48, marginTop: 0, flexGrow: 1, flexShrink: 0 },
-  button: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#344b5a', paddingHorizontal: 15, alignItems: 'center', justifyContent: 'center', marginTop: 8, backgroundColor: '#e8eee9' },
-  buttonText: { color: '#25443d', fontWeight: '700', fontSize: 13, flexShrink: 1, textAlign: 'center' },
+  button: { minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: '#344b5a', paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', marginTop: 8, backgroundColor: '#e8eee9' },
+  buttonText: { color: '#25443d', fontWeight: '600', fontSize: 13.5, flexShrink: 1, textAlign: 'center' },
   quietButton: { backgroundColor: 'transparent', borderColor: 'transparent' },
   dangerButton: { borderColor: '#74444a', backgroundColor: '#29191e' }, dangerText: { color: '#ff9b9b' },
-  field: { marginBottom: 15 }, fieldLabel: { color: '#444b46', fontSize: 13, fontWeight: '700', marginBottom: 8 },
-  input: { minHeight: 54, color: '#1b201d', backgroundColor: '#ffffff', borderRadius: 14, borderWidth: 1, borderColor: '#c3c9c4', paddingHorizontal: 15, fontSize: 15 },
+  field: { marginBottom: 16 }, fieldLabel: { color: '#444b46', fontSize: 13, lineHeight: 20, fontWeight: '600', marginBottom: 8 },
+  input: { minHeight: 50, color: '#1b201d', backgroundColor: '#ffffff', borderRadius: 14, borderWidth: 1, borderColor: '#c3c9c4', paddingHorizontal: 14, fontSize: 15 },
   inputFocused: { borderColor: '#4ecbb0', backgroundColor: '#0c181f' },
-  primaryButton: { minHeight: 54, backgroundColor: '#12a999', borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 8, marginBottom: 4, shadowColor: '#2bc7a2', shadowOpacity: 0.15, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
-  disabledButton: { opacity: 0.7 },
-  primaryText: { color: '#ffffff', fontWeight: '800', fontSize: 15 },
-  error: { color: '#ff9696', marginVertical: 8 }, errorBanner: { backgroundColor: '#3e2025', color: '#ffb1b1', padding: 12 },
+  primaryButton: { minHeight: 50, backgroundColor: '#12a999', borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 8, marginBottom: 4 },
+  disabledButton: { opacity: 0.65 },
+  primaryText: { color: '#ffffff', fontWeight: '600', fontSize: 15 },
+  error: { color: '#ff9696', marginVertical: 8, lineHeight: 21 }, errorBanner: { backgroundColor: '#3e2025', color: '#ffb1b1', padding: 12 },
   spinner: { marginVertical: 8 },
-  networkTabs: {direction:'ltr',flexDirection:'row',gap:4,padding:4,marginBottom:14,borderWidth:1},
-  networkTab: {flex:1,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:6},
-  bottomNav: {direction: 'ltr', flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 6, paddingHorizontal: 6},
-  bottomNavItem: {flex: 1, minHeight: 62, paddingHorizontal: 2, paddingBottom: 4, alignItems: 'center', justifyContent: 'center', gap: 3},
-  bottomNavIcon: {width: 57, height: 30, borderRadius: 16, alignItems: 'center', justifyContent: 'center'},
-  bottomNavLabel: {fontSize: 12, textAlign: 'center', fontWeight: '600'},
-  bottomNavLabelActive: {fontWeight: '800'},
-  moreOverlay: {flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.42)'},
-  moreSheet: {borderTopLeftRadius: 26, borderTopRightRadius: 26, borderTopWidth: StyleSheet.hairlineWidth, maxHeight: '85%', paddingHorizontal: 16, paddingTop: 10},
-  moreHandle: {width: 32, height: 4, borderRadius: 4, alignSelf: 'center'},
+  networkTabs: {direction:'ltr',flexDirection:'row',gap:4,padding:4,marginBottom:16,borderWidth:1},
+  networkTab: {flex:1,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:8},
+  bottomNav: {direction: 'ltr', flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, paddingHorizontal: 8},
+  bottomNavItem: {flex: 1, minHeight: 60, paddingHorizontal: 4, paddingBottom: 4, alignItems: 'center', justifyContent: 'center', gap: 4},
+  bottomNavIcon: {width: 56, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center'},
+  bottomNavLabel: {fontSize: 12, lineHeight: 16, textAlign: 'center', fontWeight: '500'},
+  bottomNavLabelActive: {fontWeight: '600'},
+  moreOverlay: {flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.44)'},
+  moreSheet: {borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: StyleSheet.hairlineWidth, maxHeight: '85%', paddingHorizontal: 16, paddingTop: 12},
+  moreHandle: {width: 32, height: 4, borderRadius: 2, alignSelf: 'center'},
   moreHeading: {direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8},
-  moreList: {paddingVertical: 6, gap: 4},
-  moreRow: {direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 53, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7},
-  moreLabel: {flex: 1, fontSize: 15, fontWeight: '600'},
+  moreList: {paddingVertical: 8, gap: 4},
+  moreRow: {direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8},
+  moreLabel: {flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '500'},
   tabSelectedItem: { backgroundColor: '#1b201d' },
-  tabSelected: { color: '#ffffff', fontWeight: '800' },
-  modal: { position: 'absolute', left: 16, right: 16, top: 100, bottom: 20, backgroundColor: '#f5f4ed', borderWidth: 1, borderColor: '#354454', borderRadius: 20, padding: 18, elevation: 10 },
-  meshMap: { backgroundColor: '#172421', padding: 16, marginBottom: 16, borderRadius: 3 },
-  tunnelTypeGroup: { marginTop: 10, marginBottom: 8 },
-  tunnelTypeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'stretch' },
+  tabSelected: { color: '#ffffff', fontWeight: '600' },
+  modal: { position: 'absolute', left: 16, right: 16, top: 100, bottom: 20, backgroundColor: '#f5f4ed', borderWidth: 1, borderColor: '#354454', borderRadius: 18, padding: 18, elevation: 8 },
+  meshMap: { backgroundColor: '#172421', padding: 16, marginBottom: 16, borderRadius: 18, borderWidth: 1 },
+  tunnelTypeGroup: { marginTop: 12, marginBottom: 8 },
+  tunnelTypeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'stretch' },
   tunnelTypeOption: { flexBasis: 132, flexGrow: 1, flexShrink: 1, maxWidth: '100%', minHeight: 44, justifyContent: 'center', marginTop: 0 },
   tunnelInfoRow: { flexDirection: 'row', paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#3a6055' },
-  usageRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#3a6055' },
-  meshMapTitle: { color: '#edf5ee', fontSize: 16, marginBottom: 12 },
+  usageRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#3a6055' },
+  meshMapTitle: { color: '#edf5ee', fontSize: 16, lineHeight: 22, fontWeight: '600', marginBottom: 12 },
   meshNodes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  meshNode: { minWidth: 95, maxWidth: 150, padding: 10, borderWidth: 1, borderColor: '#3a6055', borderRadius: 6, backgroundColor: '#20322c', alignItems: 'center' },
-  meshDot: { width: 9, height: 9, borderRadius: 5, marginBottom: 4 },
+  meshNode: { minWidth: 95, maxWidth: 150, padding: 10, borderWidth: 1, borderColor: '#3a6055', borderRadius: 8, backgroundColor: '#20322c', alignItems: 'center' },
+  meshDot: { width: 8, height: 8, borderRadius: 4, marginBottom: 4 },
   meshNodeText: { color: '#edf5ee', textAlign: 'center' },
-  meshNodeSub: { color: '#a8beb3', fontSize: 11 },
+  meshNodeSub: { color: '#a8beb3', fontSize: 12 },
   meshLink: { color: '#c4d6ca', fontSize: 12, marginTop: 8, textAlign: 'center' },
   resourceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
   resourceCell: { width: '47%', flexGrow: 1 },
   resourceHeading: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6, justifyContent: 'space-between', alignItems: 'baseline' },
-  resourceTrack: { height: 7, backgroundColor: '#dcdfd6', marginTop: 3 },
-  resourceFill: { height: 7, backgroundColor: '#688d78' },
-  resourceNetwork: { backgroundColor: '#eeeee7', padding: 10, marginTop: 15, marginBottom: 5 },
-  stateBlock: { alignItems: 'center', borderWidth: 1, borderColor: '#c9cabe', borderRadius: 14, padding: 18, marginBottom: 12, gap: 6 },
-  stateTitle: { fontSize: 15, fontWeight: '800', textAlign: 'center' },
-  stateDetail: { fontSize: 12, lineHeight: 20, textAlign: 'center' },
+  resourceTrack: { height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: '#dcdfd6', marginTop: 4 },
+  resourceFill: { height: 6, borderRadius: 3, backgroundColor: '#688d78' },
+  resourceNetwork: { backgroundColor: '#eeeee7', padding: 12, marginTop: 14, marginBottom: 6 },
+  stateBlock: { alignItems: 'center', borderWidth: 1, borderColor: '#c9cabe', borderRadius: 16, padding: 16, marginBottom: 12, gap: 8 },
+  stateTitle: { fontSize: 15, lineHeight: 22, fontWeight: '600', textAlign: 'center' },
+  stateDetail: { fontSize: 13, lineHeight: 20, textAlign: 'center' },
 });
 
 type NavKey = Tab | 'more' | 'check' | 'signOut';
@@ -1621,7 +1614,7 @@ function AppHeader({ language, baseUrl, panelLabel, brandSubtitle, runtimeVersio
   const settingsLabel=adminUi(language,'تنظیمات','Settings');
   const alignment={textAlign:rtl?'right' as const:'left' as const};
   const host=baseUrl.replace(/^https:\/\//i,'');
-  return <View style={[styles.header,{backgroundColor:palette.nav,borderBottomColor:palette.line}]}>
+  return <View style={[styles.header,{backgroundColor:palette.isGlass&&palette.glass?palette.glass.nav:palette.nav,borderBottomColor:palette.isGlass&&palette.glass?palette.glass.border:palette.line}]}>
     <View style={[styles.headerTop,rtl&&styles.rtl]}>
       <View style={[styles.headerBrand,rtl&&styles.rtl]}>
         <Image source={require('./assets/avatun-logo.png')} accessible={false} style={{width:32,height:32,borderRadius:9}} />
@@ -1663,16 +1656,19 @@ type ButtonProps = { label: string; onPress: () => void; danger?: boolean; prima
 function Button({ label, onPress, danger = false, primary = false, quiet = false, buttonStyle, disabled = false }: ButtonProps) {
   const palette = React.useContext(ThemeContext);
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[primary ? styles.primaryButton : styles.button, { borderRadius: palette.controlRadius }, primary && { backgroundColor: palette.accent, borderColor: palette.accent, shadowColor: palette.accent }, !primary && !danger && { backgroundColor: palette.panelAlt, borderColor: palette.line }, danger && { borderColor: palette.danger, backgroundColor: palette.dangerSoft }, quiet && styles.quietButton, buttonStyle, disabled && styles.disabledButton]}>
-      <Text style={[primary ? styles.primaryText : styles.buttonText, !primary && !danger && { color: palette.accent }, danger && { color: palette.danger }, primary && { color: palette.actionInk }]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[primary ? styles.primaryButton : styles.button, { borderRadius: palette.controlRadius }, primary && { backgroundColor: palette.accent, borderColor: palette.accent }, !primary && !danger && { backgroundColor: palette.panelAlt, borderColor: palette.line }, danger && { borderColor: palette.danger, backgroundColor: palette.dangerSoft }, quiet && styles.quietButton, buttonStyle, disabled && styles.disabledButton]}>
+      <Text style={[primary ? styles.primaryText : styles.buttonText, !primary && !danger && { color: palette.ink }, danger && { color: palette.danger }, primary && { color: palette.actionInk }]}>{label}</Text>
     </Pressable>
   );
 }
 
 function Card({ children }: { children: React.ReactNode }) {
   const palette = React.useContext(ThemeContext);
-  const isNeon = palette.isNeon;
-  return <View style={[styles.card, { backgroundColor: palette.panel, borderColor: palette.line, borderRadius: palette.surfaceRadius, shadowColor: palette.accent, shadowOpacity: isNeon ? 0.08 : 0, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: isNeon ? 2 : 0 }]}>{children}</View>;
+  const surface = resolveCardSurface(palette, { translucent: palette.isGlass });
+  return <View style={[styles.card, { backgroundColor: surface.backgroundColor, borderColor: surface.borderColor, borderRadius: palette.surfaceRadius }, !palette.isDark && styles.lightCardElevation]}>
+    {!!surface.topHighlight && <View pointerEvents="none" style={[styles.glassHighlight, { backgroundColor: surface.topHighlight }]} />}
+    {children}
+  </View>;
 }
 
 function EmptyState({ title, detail, action, onAction }: { title: string; detail: string; action: string; onAction: () => void }) {

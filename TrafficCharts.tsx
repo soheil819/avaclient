@@ -79,16 +79,16 @@ export function TrafficVolumeChart({language,palette:p,buckets}:{buckets:{label:
   </View>;
 }
 const styles=StyleSheet.create({
-  chartCard:{marginTop:8,marginBottom:8,padding:12,borderWidth:1,gap:8},
-  title:{fontSize:15,fontWeight:'800'},
+  chartCard:{marginTop:8,marginBottom:8,padding:16,borderWidth:1,gap:10},
+  title:{fontSize:15,lineHeight:22,fontWeight:'600'},
   rtl:{direction:'ltr',flexDirection:'row-reverse'},
   rtlText:{textAlign:'right',writingDirection:'rtl'},
-  small:{fontSize:12,lineHeight:19},
-  legend:{flexDirection:'row',gap:15,flexWrap:'wrap'},
+  small:{fontSize:12,lineHeight:19,fontVariant:['tabular-nums']},
+  legend:{flexDirection:'row',gap:16,flexWrap:'wrap'},
   key:{flexDirection:'row',gap:6,alignItems:'center'},
-  swatch:{width:17,height:3,borderRadius:2},
+  swatch:{width:16,height:3,borderRadius:2},
   axis:{flexDirection:'row',direction:'ltr',justifyContent:'space-between',gap:8,flexWrap:'wrap'},
   svg:{height:104,width:'100%'},
-  volumeGroup:{gap:5},
-  bar:{height:10,borderRadius:5,overflow:'hidden',flexDirection:'row',direction:'ltr'},
+  volumeGroup:{gap:6},
+  bar:{height:8,borderRadius:4,overflow:'hidden',flexDirection:'row',direction:'ltr'},
 });

@@ -162,7 +162,7 @@ export function XraySettingsPanel({layoutTheme, colorScheme, language='fa'}: {la
       style={({pressed})=>[xrayStyles.disclosure,{flexDirection:rowDir,borderColor:p.line,borderRadius:p.controlRadius,backgroundColor:pressed?p.raised:p.panelAlt}]}>
       <Text style={[xrayStyles.cardTitle,{color:p.ink,textAlign:align,writingDirection:rtl?'rtl':'ltr',flex:1}]}>{t("تنظیمات Xray")}</Text>
       <Svg accessible={false} width={16} height={16} viewBox="0 0 24 24">
-        <Path d={open?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={p.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"/>
+        <Path d={open?'m6 15 6-6 6 6':'m6 9 6 6 6-6'} fill="none" stroke={p.muted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
       </Svg>
     </Pressable>
     {open && <>
@@ -174,9 +174,9 @@ export function XraySettingsPanel({layoutTheme, colorScheme, language='fa'}: {la
       {field(t("آدرس تست تأخیر"), probeUrl, setProbeUrl, 1024)}
       {field(t("مهلت تست (۵ تا ۱۵ ثانیه)"), probeTimeout, setProbeTimeout, 2, true)}
       <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("نوع درخواست از داخل پروکسی")}</Text>
-      <View accessibilityRole="radiogroup" style={[xrayStyles.engines,{flexDirection:rowDir}]}>{(['GET','HEAD'] as const).map(method => <Pressable key={method} accessibilityRole="radio" accessibilityState={{checked: probeMethod === method}} onPress={() => setProbeMethod(method)} style={({pressed})=>[xrayStyles.engine,{borderColor:probeMethod===method?p.accent:p.line,borderWidth:probeMethod===method?1.5:1,borderRadius:p.controlRadius,backgroundColor:probeMethod===method?p.accentSoft:pressed?p.raised:p.panelAlt}]}><ControlLabel numberOfLines={1} style={[xrayStyles.engineLabel,{color:probeMethod===method?p.accent:p.ink,fontWeight:probeMethod===method?'800':'700'}]}>{method}</ControlLabel></Pressable>)}</View>
+      <View accessibilityRole="radiogroup" style={[xrayStyles.engines,{flexDirection:rowDir}]}>{(['GET','HEAD'] as const).map(method => <Pressable key={method} accessibilityRole="radio" accessibilityState={{checked: probeMethod === method}} onPress={() => setProbeMethod(method)} style={({pressed})=>[xrayStyles.engine,{borderColor:probeMethod===method?p.accent:p.line,borderWidth:probeMethod===method?1.5:1,borderRadius:p.controlRadius,backgroundColor:probeMethod===method?p.accentSoft:pressed?p.raised:p.panelAlt}]}><ControlLabel numberOfLines={1} style={[xrayStyles.engineLabel,{color:probeMethod===method?p.accent:p.ink,fontWeight:probeMethod===method?'600':'500'}]}>{method}</ControlLabel></Pressable>)}</View>
       <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("حالت تست؛ از دو درخواست، نتیجهٔ سریع‌تر نمایش داده می‌شود.")}</Text>
-      <View accessibilityRole="radiogroup" style={[xrayStyles.engines,{flexDirection:rowDir}]}>{([['keepalive','KeepAlive'],['double','Double'],['single',t("یک درخواست")]] as const).map(([m,label]) => <Pressable key={m} accessibilityRole="radio" accessibilityState={{checked: probeMode === m}} onPress={() => setProbeMode(m)} style={({pressed})=>[xrayStyles.engine,{borderColor:probeMode===m?p.accent:p.line,borderWidth:probeMode===m?1.5:1,borderRadius:p.controlRadius,backgroundColor:probeMode===m?p.accentSoft:pressed?p.raised:p.panelAlt}]}><ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={[xrayStyles.engineLabel,{color:probeMode===m?p.accent:p.ink,fontWeight:probeMode===m?'800':'700'}]}>{label}</ControlLabel></Pressable>)}</View>
+      <View accessibilityRole="radiogroup" style={[xrayStyles.engines,{flexDirection:rowDir}]}>{([['keepalive','KeepAlive'],['double','Double'],['single',t("یک درخواست")]] as const).map(([m,label]) => <Pressable key={m} accessibilityRole="radio" accessibilityState={{checked: probeMode === m}} onPress={() => setProbeMode(m)} style={({pressed})=>[xrayStyles.engine,{borderColor:probeMode===m?p.accent:p.line,borderWidth:probeMode===m?1.5:1,borderRadius:p.controlRadius,backgroundColor:probeMode===m?p.accentSoft:pressed?p.raised:p.panelAlt}]}><ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={[xrayStyles.engineLabel,{color:probeMode===m?p.accent:p.ink,fontWeight:probeMode===m?'600':'500'}]}>{label}</ControlLabel></Pressable>)}</View>
       {control(routeOpen ? t("بستن مسیریابی") : t("مسیریابی دامنه و IP"), () => setRouteOpen(!routeOpen))}
       {routeOpen && <>
         <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("دامنه یا IP/CIDR را با ویرگول جدا کنید. بدون قانون، مسیر پیش‌فرض پروکسی است. «مستقیم» ترافیک مقصدهای مشخص‌شده را از سرور پروکسی رد نمی‌کند.")}</Text>
@@ -185,7 +185,7 @@ export function XraySettingsPanel({layoutTheme, colorScheme, language='fa'}: {la
         {field(t("دامنه/IP پروکسی"), routeProxy, setRouteProxy, 2048)}
         {control(routeOrder === 'block-first' ? t("قانون مسدودسازی اول") : t("قانون پروکسی اول"), () => setRouteOrder(routeOrder === 'block-first' ? 'proxy-first' : 'block-first'))}
         <Text style={[xrayStyles.note,{color:p.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{t("شیوهٔ تطبیق دامنه و IP")}</Text>
-        <View accessibilityRole="radiogroup" style={[xrayStyles.engines,{flexDirection:rowDir}]}>{(['AsIs','IPIfNonMatch','IPOnDemand'] as const).map(strategy => <Pressable key={strategy} accessibilityRole="radio" accessibilityState={{checked: domainStrategy === strategy}} onPress={() => setDomainStrategy(strategy)} style={({pressed})=>[xrayStyles.engine,{borderColor:domainStrategy===strategy?p.accent:p.line,borderWidth:domainStrategy===strategy?1.5:1,borderRadius:p.controlRadius,backgroundColor:domainStrategy===strategy?p.accentSoft:pressed?p.raised:p.panelAlt}]}><ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[xrayStyles.engineLabel,{color:domainStrategy===strategy?p.accent:p.ink,fontWeight:domainStrategy===strategy?'800':'700'}]}>{strategy}</ControlLabel></Pressable>)}</View>
+        <View accessibilityRole="radiogroup" style={[xrayStyles.engines,{flexDirection:rowDir}]}>{(['AsIs','IPIfNonMatch','IPOnDemand'] as const).map(strategy => <Pressable key={strategy} accessibilityRole="radio" accessibilityState={{checked: domainStrategy === strategy}} onPress={() => setDomainStrategy(strategy)} style={({pressed})=>[xrayStyles.engine,{borderColor:domainStrategy===strategy?p.accent:p.line,borderWidth:domainStrategy===strategy?1.5:1,borderRadius:p.controlRadius,backgroundColor:domainStrategy===strategy?p.accentSoft:pressed?p.raised:p.panelAlt}]}><ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[xrayStyles.engineLabel,{color:domainStrategy===strategy?p.accent:p.ink,fontWeight:domainStrategy===strategy?'600':'500'}]}>{strategy}</ControlLabel></Pressable>)}</View>
       </>}
     </>}
   </View>;
@@ -258,7 +258,7 @@ export function XrayAppTrafficPanel({layoutTheme, colorScheme, language='fa'}: {
       const selected=appMode===m;
       return <Pressable key={m} accessibilityRole="radio" accessibilityState={{checked:selected}} onPress={()=>{setAppMode(m);setPage(0);if(m!=='all'&&!apps.length&&!loadingApps)void loadApps();}}
         style={({pressed})=>[xrayStyles.engine,{borderColor:selected?p.accent:p.line,borderWidth:selected?1.5:1,borderRadius:p.controlRadius,backgroundColor:selected?p.accentSoft:pressed?p.raised:p.panelAlt}]}>
-        <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={[xrayStyles.engineLabel,{color:selected?p.accent:p.ink,fontWeight:selected?'800':'700'}]}>{label}</ControlLabel>
+        <ControlLabel numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={[xrayStyles.engineLabel,{color:selected?p.accent:p.ink,fontWeight:selected?'600':'500'}]}>{label}</ControlLabel>
       </Pressable>;
     })}</View>
     {appMode!=='all'&&<>
@@ -311,33 +311,33 @@ export function XrayAppTrafficPanel({layoutTheme, colorScheme, language='fa'}: {
 }
 
 const xrayStyles = StyleSheet.create({
-  card: {borderWidth:1, padding:14, gap:10},
+  card: {borderWidth:1, padding:16, gap:12},
   headerRow: {direction:'ltr', alignItems:'center', justifyContent:'space-between', gap:8, flexWrap:'wrap'},
-  panelHeading: {fontSize:16, fontWeight:'800', flexShrink:1},
-  countBadge: {borderWidth:1, borderRadius:999, paddingHorizontal:9, paddingVertical:3, alignItems:'center', justifyContent:'center'},
-  countBadgeText: {fontSize:11.5, lineHeight:16, fontWeight:'700', includeFontPadding:false},
-  disclosure: {direction:'ltr', minHeight:46, paddingHorizontal:12, alignItems:'center', justifyContent:'space-between', borderWidth:1, gap:8},
-  cardTitle: {fontSize:15, fontWeight:'800', flexShrink:1},
-  sectionTitle: {fontSize:15, fontWeight:'800', marginTop:4, flexShrink:1},
-  note: {fontSize:13, lineHeight:20},
-  searchBlock: {gap:4},
+  panelHeading: {fontSize:16, lineHeight:24, fontWeight:'600', flexShrink:1},
+  countBadge: {borderWidth:1, borderRadius:8, paddingHorizontal:8, paddingVertical:3, alignItems:'center', justifyContent:'center'},
+  countBadgeText: {fontSize:11.5, lineHeight:16, fontWeight:'600', includeFontPadding:false, fontVariant:['tabular-nums']},
+  disclosure: {direction:'ltr', minHeight:48, paddingHorizontal:12, alignItems:'center', justifyContent:'space-between', borderWidth:1, gap:8},
+  cardTitle: {fontSize:15, lineHeight:22, fontWeight:'600', flexShrink:1},
+  sectionTitle: {fontSize:15, lineHeight:22, fontWeight:'600', marginTop:4, flexShrink:1},
+  note: {fontSize:13, lineHeight:21},
+  searchBlock: {gap:6},
   searchHeader: {direction:'ltr', alignItems:'center', justifyContent:'space-between', gap:8},
-  clearSearch: {minHeight:28, paddingHorizontal:6, justifyContent:'center'},
-  clearSearchText: {fontSize:12.5, fontWeight:'700'},
+  clearSearch: {minHeight:32, paddingHorizontal:8, justifyContent:'center'},
+  clearSearchText: {fontSize:12.5, fontWeight:'600'},
   pressed: {opacity:0.75},
-  loadingRow: {paddingVertical:18, alignItems:'center', justifyContent:'center'},
-  emptyText: {fontSize:13, lineHeight:20, textAlign:'center', paddingVertical:14},
-  engines: {direction:'ltr', gap:6, flexWrap:'wrap'},
-  engine: {minHeight:44, flexGrow:1, flexBasis:0, minWidth:84, paddingHorizontal:10, paddingVertical:8, alignItems:'center', justifyContent:'center', borderWidth:1},
-  engineLabel: {fontSize:13.5, fontWeight:'700'},
-  subRow: {minHeight:44, padding:10, borderWidth:1, justifyContent:'center'},
-  appRow: {direction:'ltr', alignItems:'center', gap:10, minHeight:56},
-  appIcon: {width:34, height:34, borderRadius:9},
+  loadingRow: {paddingVertical:20, alignItems:'center', justifyContent:'center'},
+  emptyText: {fontSize:13, lineHeight:21, textAlign:'center', paddingVertical:16},
+  engines: {direction:'ltr', gap:8, flexWrap:'wrap'},
+  engine: {minHeight:44, flexGrow:1, flexBasis:0, minWidth:84, paddingHorizontal:12, paddingVertical:8, alignItems:'center', justifyContent:'center', borderWidth:1},
+  engineLabel: {fontSize:13.5, fontWeight:'600'},
+  subRow: {minHeight:44, padding:12, borderWidth:1, justifyContent:'center'},
+  appRow: {direction:'ltr', alignItems:'center', gap:12, minHeight:56},
+  appIcon: {width:36, height:36, borderRadius:10},
   appCopy: {flex:1, minWidth:0, gap:2},
   checkbox: {width:20, height:20, borderRadius:6, borderWidth:1.5, alignItems:'center', justifyContent:'center', flexShrink:0},
   pagerRow: {direction:'ltr', alignItems:'center', gap:8},
-  pageIndicator: {fontSize:12.5, fontWeight:'700', fontVariant:['tabular-nums'], paddingHorizontal:4},
-  small: {fontSize:12},
-  input: {borderWidth:1, padding:10, minHeight:48, textAlign:'left', writingDirection:'ltr', fontFamily:'monospace'},
+  pageIndicator: {fontSize:12.5, fontWeight:'600', fontVariant:['tabular-nums'], paddingHorizontal:4},
+  small: {fontSize:12, lineHeight:17},
+  input: {borderWidth:1, padding:12, minHeight:48, textAlign:'left', writingDirection:'ltr', fontFamily:'monospace'},
   searchInput: {fontFamily:undefined},
 });

@@ -40,12 +40,16 @@ export function useHomeRates(enabled: boolean, read?: () => Promise<Rate|null>) 
 }
 
 export function ScreenHalo({palette:p}: {palette:ActiveLayoutPalette}) {
-  if (!p.isNeon) return null;
+  // Keep Neon and Atlas chrome quiet without radial color blobs.
+  // Glass keeps a gentle tonal depth veil behind translucent panels.
+  if (!p.isGlass) return null;
   return <View style={StyleSheet.absoluteFill} pointerEvents="none" importantForAccessibility="no-hide-descendants">
     <Svg width="100%" height="100%">
-      <Defs><RadialGradient id="avaAmbient" cx="52%" cy="28%" rx="68%" ry="56%">
-        <Stop offset="0" stopColor={p.accent} stopOpacity={.11}/><Stop offset="1" stopColor={p.accent} stopOpacity={0}/>
-      </RadialGradient></Defs><Rect width="100%" height="100%" fill="url(#avaAmbient)"/>
+      <Defs><LinearGradient id="avaGlassDepth" x1="0%" y1="0%" x2="100%" y2="100%">
+        <Stop offset="0" stopColor={p.accent} stopOpacity={.06}/>
+        <Stop offset=".55" stopColor={p.page} stopOpacity={0}/>
+        <Stop offset="1" stopColor={p.raised} stopOpacity={.14}/>
+      </LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#avaGlassDepth)"/>
     </Svg>
   </View>;
 }
@@ -54,9 +58,9 @@ export function PowerRing(props:ConnectionOrbProps) {
   const {palette:p,connected,disabled,label,onPress}=props;
   const {width,height}=useWindowDimensions();
   const ringSize=Math.round(Math.min(198,Math.max(142,Math.min(width*.49,height*.26))));
-  const neon = p.isNeon;
+  const dark = p.isDark ?? p.isNeon;
   const color = connected ? p.success : p.accent;
-  if(neon)return <AvaConnectionOrb {...props}/>;
+  if(dark)return <AvaConnectionOrb {...props}/>;
   return <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{disabled}} style={({pressed})=>[base.power,{width:ringSize,height:ringSize},(pressed || disabled)&&{opacity:disabled ? 0.82 : 0.7}]}>
     <Svg viewBox="0 0 196 196" width="100%" height="100%" accessible={false}>
@@ -75,33 +79,33 @@ export function PowerRing(props:ConnectionOrbProps) {
         </RadialGradient>
         <LinearGradient id="avaRingStroke" x1="0%" y1="0%" x2="95%" y2="100%">
           <Stop offset="0" stopColor={color}/>
-          <Stop offset=".26" stopColor={neon?'#e4fffa':p.accent}/>
+          <Stop offset=".26" stopColor={dark?'#e4fffa':p.accent}/>
           <Stop offset=".54" stopColor={color}/>
-          <Stop offset="1" stopColor={color} stopOpacity={neon ? .50 : .65}/>
+          <Stop offset="1" stopColor={color} stopOpacity={dark ? .50 : .65}/>
         </LinearGradient>
         <LinearGradient id="avaMeshLight" x1="15%" y1="0%" x2="100%" y2="96%">
-          <Stop offset="0" stopColor={neon?'#d8fff7':color}/>
+          <Stop offset="0" stopColor={dark?'#d8fff7':color}/>
           <Stop offset=".52" stopColor={color}/>
           <Stop offset="1" stopColor={color} stopOpacity={.75}/>
         </LinearGradient>
       </Defs>
-      {neon&&<>
+      {dark&&<>
         <Circle cx="98" cy="98" r="97" fill="url(#avaRingBloom)"/>
         <Circle cx="98" cy="98" r="89" fill="none" stroke={color} strokeOpacity={.12}/>
         <Circle cx="98" cy="98" r="82" fill="none" stroke={color} strokeOpacity={.29} strokeDasharray="1 5" strokeLinecap="round"/>
         <Circle cx="98" cy="98" r="69" fill="none" stroke={color} strokeWidth={18} strokeOpacity={connected ? .13 : .09}/>
         <Circle cx="98" cy="98" r="69" fill="none" stroke={color} strokeWidth={10} strokeOpacity={connected ? .33 : .24}/>
       </>}
-      <Circle cx="98" cy="98" r="75" fill="none" stroke={color} strokeOpacity={neon ? .22 : .34}/>
-      <Circle cx="98" cy="98" r="68" fill={neon?'url(#avaRingGlass)':p.accentSoft} stroke="url(#avaRingStroke)" strokeWidth={connected?3:2.4}/>
-      {neon&&<>
+      <Circle cx="98" cy="98" r="75" fill="none" stroke={color} strokeOpacity={dark ? .22 : .34}/>
+      <Circle cx="98" cy="98" r="68" fill={dark?'url(#avaRingGlass)':p.accentSoft} stroke="url(#avaRingStroke)" strokeWidth={connected?3:2.4}/>
+      {dark&&<>
         <Circle cx="98" cy="98" r="61" fill="none" stroke={color} strokeOpacity={.26}/>
         <Path d="M37 67 A68 68 0 0 1 77 33 M157 132 A68 68 0 0 1 123 161" fill="none"
           stroke={color} strokeOpacity={.45} strokeWidth={7} strokeLinecap="round"/>
         <Path d="M37 67 A68 68 0 0 1 77 33 M157 132 A68 68 0 0 1 123 161" fill="none"
           stroke="#edfffa" strokeOpacity={connected ? .91 : .76} strokeWidth={1.4} strokeLinecap="round"/>
       </>}
-      <MeshGlyph color={color} panel={p.page} connected={connected} neon={neon}/>
+      <MeshGlyph color={color} panel={p.page} connected={connected} neon={dark}/>
     </Svg>
   </Pressable>;
 }

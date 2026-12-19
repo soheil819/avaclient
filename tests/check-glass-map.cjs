@@ -140,6 +140,7 @@ const Dashboard=load('AvaNeonDashboard.tsx',name=>name==='react-native'
   : name==='./AvaHomeMap'?map:requires(name)).default;
 const atlas=theme.getLayoutTokens('atlas','teal');
 const neon=theme.getLayoutTokens('neon','teal');
+const glass=theme.getLayoutTokens('glass','teal');
 const nativeSource=fs.readFileSync(path.join(root,'android/app/src/main/java/com/avatun/mobile/AvaEarthOrb.kt'),'utf8');
 assert.match(nativeSource,/@ReactProp\(name = "atlasAccent"\)/);
 assert.match(nativeSource,/atlas = color\?\.let\(::AtlasEarthColors\)/);
@@ -168,7 +169,7 @@ assert.match(workspace,/const dashboardHome=screen==='home';/);
 assert.match(workspace,/referenceMode=\{dashboardHome\}/);
 assert(workspace.indexOf('ava-dashboard-top-account') < workspace.indexOf('<AvaNeonDashboard'));
 assert.match(workspace,/topInset=.*dashboardPreludeHeight/);
-for (const p of [atlas,neon]){
+for (const p of [atlas,neon,glass]){
  const tree=dashboardRender(p);
  const get=id=>tree.find(node=>node.props.testID===id);
  assert.equal(get('ava-neon-dashboard').props.style[1].minHeight,528);
@@ -187,4 +188,19 @@ for (const p of [atlas,neon]){
  const shade=renderedMap.find(node=>node.type==='LinearGradient').children[0];
  assert.equal(shade.props.stopColor,p.homeVisual.mapShade);
 }
-console.log('Atlas/Neon shared dashboard, map palette, centered glass control, satellite occlusion and traffic interpolation verified.');
+// Verify Glass opaque fallback on dashboard and RTL vs LTR mirroring
+const glassOpaqueTree=flat(Dashboard({palette:glass,rtl:false,opaqueFallback:true,status:'Connected',meta:'Germany',metaCountry:'DE',
+  serverLabel:'Server',serverName:'Fixture',connected:true,connecting:false,located:true,blocked:false,
+  powerLabel:'Disconnect',pickLabel:'Choose profile',onPower(){},onChoose(){},probeLabel:'Latency',downLabel:'Download',
+  upLabel:'Upload',history:[{up:1,down:2},{up:2,down:3}],locale:'en',viewportHeight:668,topInset:130}));
+const glassOpaqueServer=Object.assign({},...glassOpaqueTree.find(n=>n.props.testID==='ava-neon-server-card').props.style);
+assert.equal(glassOpaqueServer.backgroundColor,glass.glass.opaqueCardAlt);
+assert.equal(glassOpaqueServer.flexDirection,'row');
+const glassRtlTree=dashboardRender(glass);
+const glassRtlServer=Object.assign({},...glassRtlTree.find(n=>n.props.testID==='ava-neon-server-card').props.style);
+assert.equal(glassRtlServer.flexDirection,'row-reverse');
+const glassOrbProps=AndroidOrb({...params(true,false),palette:glass});
+const glassNativeOrb=flat(glassOrbProps.type(glassOrbProps.props)).find(n=>n.type==='AvaEarthOrb');
+assert.equal(glassNativeOrb.props.neonAccent,glass.accent);
+assert.equal(glassNativeOrb.props.atlasAccent,undefined);
+console.log('Atlas/Neon/Glass shared dashboard, opaque fallback, RTL/LTR mirroring, map palette, centered glass control, satellite occlusion and traffic interpolation verified.');

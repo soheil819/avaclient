@@ -1,6 +1,6 @@
 {
   "name": "avaroute",
-  "version": "1.6.16",
+  "version": "1.6.17",
   "private": true,
   "main": "index.js",
   "scripts": {

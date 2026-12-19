@@ -1,7 +1,7 @@
 import React from 'react';
 import {ActivityIndicator,AppState,StyleSheet,useWindowDimensions,View} from 'react-native';
 import Svg,{Path} from 'react-native-svg';
-import type {ActiveLayoutPalette} from './AvaTheme';
+import {resolveCardSurface, type ActiveLayoutPalette} from './AvaTheme';
 import type {AppLanguage} from './AppLanguage';
 import {formatLocale,isRtlLanguage} from './AppLanguage';
 import {Text} from './AvaText';
@@ -24,8 +24,8 @@ const copy:Record<AppLanguage,Copy>={
   'zh-Hans':['Ava 服务','剩余时间','剩余流量','天','已过期','永不过期','不限量','未知','正在检查订阅…','上次获取的信息','无法获取订阅信息','正常','已停用','受限','等待中'],
 };
 
-export default function AvaAccountStrip({url,language,palette,ordinary}:{
-  url:string;language:AppLanguage;palette:ActiveLayoutPalette;ordinary?:{header:string|null};
+export default function AvaAccountStrip({url,language,palette,ordinary,translucent=true}:{
+  url:string;language:AppLanguage;palette:ActiveLayoutPalette;ordinary?:{header:string|null};translucent?:boolean;
 }){
   const [snapshot,setSnapshot]=React.useState<{key:string;account:AvaAccount|null;failed:boolean}|null>(null);
   const {width,fontScale,height}=useWindowDimensions();
@@ -55,6 +55,8 @@ export default function AvaAccountStrip({url,language,palette,ordinary}:{
   const row=rtl?'row-reverse':'row';
   const compact=height<420;
   const stacked=!compact&&width/fontScale<278;
+  const cardSurface=resolveCardSurface(palette,{translucent});
+  const metricSurface=resolveCardSurface(palette,{translucent,alt:true});
   const [name,time,data,dayUnit,expired,noExpiry,unlimited,unknown,looking,outdated,unavailable,active,disabled,limited,onHold]=copy[language];
   const subscriptionTitle:Record<AppLanguage,string>={en:'Subscription',fa:'اشتراک',tr:'Abonelik',lrc:'اشتراک',ckb:'ئابوونە',ru:'Подписка','zh-Hans':'订阅'};
   const format=(n:number)=>new Intl.NumberFormat(formatLocale(language),{maximumFractionDigits:2}).format(n);
@@ -73,12 +75,12 @@ export default function AvaAccountStrip({url,language,palette,ordinary}:{
 
   const icon=(kind:keyof typeof art,color:string,size:number)=>
     <Svg accessible={false} width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d={art[kind]} stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"/>
+      <Path d={art[kind]} stroke={color} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"/>
     </Svg>;
   const metric=(kind:'time'|'data',label:string,value:string,valueColor:string)=>
     <View accessible accessibilityLabel={label+': '+value}
-      style={[styles.metric,{backgroundColor:palette.panelAlt,borderColor:palette.line,
-        borderRadius:palette.controlRadius,flexDirection:row},stacked&&styles.stackedMetric]}>
+      style={[styles.metric,{backgroundColor:metricSurface.backgroundColor,borderColor:metricSurface.borderColor,
+        borderRadius:Math.max(8,palette.surfaceRadius-6),flexDirection:row},stacked&&styles.stackedMetric]}>
       {icon(kind,valueColor,17)}
       <View style={styles.metricText}>
         <Text style={[styles.label,{color:palette.muted,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{label}</Text>
@@ -90,13 +92,14 @@ export default function AvaAccountStrip({url,language,palette,ordinary}:{
       </View>
     </View>;
   return <View style={styles.frame} testID={readOnly?"ordinary-subscription-card":"ava-account-card"}>
-    <View style={[styles.card,{backgroundColor:palette.panel,borderColor:palette.line,borderRadius:palette.surfaceRadius},compact&&styles.compactCard]}>
+    <View style={[styles.card,{backgroundColor:cardSurface.backgroundColor,borderColor:cardSurface.borderColor,borderRadius:palette.surfaceRadius},compact&&styles.compactCard]}>
+      {!!cardSurface.topHighlight&&<View pointerEvents="none" style={[styles.glassHighlight,{backgroundColor:cardSurface.topHighlight}]}/>}
       <View style={[styles.header,{flexDirection:row}]}>
         <View style={[styles.titleRow,{flexDirection:row}]}>
           <View style={[styles.serviceIcon,{backgroundColor:palette.accentSoft}]}>{icon('service',palette.accent,18)}</View>
           <Text accessibilityRole="header" style={[styles.title,{color:palette.ink,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{readOnly?subscriptionTitle[language]:name}</Text>
         </View>
-        {!readOnly&&(account||m?.failed)&&<View style={[styles.status,{flexDirection:row,backgroundColor:attention&&!m?.failed?palette.dangerSoft:palette.panelAlt,borderColor:attention&&!m?.failed?palette.danger:palette.line}]}>
+        {!readOnly&&(account||m?.failed)&&<View style={[styles.status,{flexDirection:row,backgroundColor:attention&&!m?.failed?palette.dangerSoft:metricSurface.backgroundColor,borderColor:attention&&!m?.failed?palette.danger:metricSurface.borderColor}]}>
           <View style={[styles.dot,{backgroundColor:statusColor}]}/>
           <Text style={[styles.statusText,{color:statusColor,textAlign:align,writingDirection:rtl?'rtl':'ltr'}]}>{m?.failed?(account?outdated:unavailable):status}</Text>
         </View>}
@@ -112,23 +115,24 @@ export default function AvaAccountStrip({url,language,palette,ordinary}:{
   </View>;
 }
 const styles=StyleSheet.create({
-  frame:{width:'100%',maxWidth:540,alignSelf:'center',paddingHorizontal:16,paddingTop:8,paddingBottom:6},
-  card:{direction:'ltr',gap:10,paddingHorizontal:14,paddingVertical:11,borderWidth:1},
-  compactCard:{gap:6,padding:8},
+  frame:{width:'100%',maxWidth:540,alignSelf:'center',paddingHorizontal:16,paddingTop:8,paddingBottom:8},
+  card:{direction:'ltr',gap:12,paddingHorizontal:16,paddingVertical:12,borderWidth:1,overflow:'hidden'},
+  glassHighlight:{position:'absolute',top:0,left:0,right:0,height:1},
+  compactCard:{gap:8,padding:8},
   header:{alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'},
   titleRow:{flexShrink:1,alignItems:'center',gap:8},
-  serviceIcon:{alignItems:'center',justifyContent:'center',width:30,height:30,borderRadius:10},
-  title:{fontSize:14,fontWeight:'800',flexShrink:1},
-  status:{flexShrink:1,maxWidth:'100%',alignItems:'center',gap:5,borderWidth:1,borderRadius:14,paddingHorizontal:8,paddingVertical:3},
+  serviceIcon:{alignItems:'center',justifyContent:'center',width:32,height:32,borderRadius:10},
+  title:{fontSize:14.5,lineHeight:21,fontWeight:'600',flexShrink:1},
+  status:{flexShrink:1,maxWidth:'100%',alignItems:'center',gap:6,borderWidth:1,borderRadius:10,paddingHorizontal:8,paddingVertical:4},
   dot:{width:6,height:6,borderRadius:3},
-  statusText:{fontSize:11.5,fontWeight:'700',flexShrink:1},
-  loadingRow:{alignItems:'center',gap:8,paddingVertical:2},
+  statusText:{fontSize:12,lineHeight:16,fontWeight:'600',flexShrink:1},
+  loadingRow:{alignItems:'center',gap:8,paddingVertical:4},
   metrics:{gap:8},
-  metric:{flex:1,minWidth:0,gap:8,paddingHorizontal:10,paddingVertical:8,alignItems:'flex-start',borderWidth:StyleSheet.hairlineWidth},
+  metric:{flex:1,minWidth:0,gap:8,paddingHorizontal:12,paddingVertical:10,alignItems:'flex-start',borderWidth:StyleSheet.hairlineWidth},
   stackedMetric:{flex:0},
   metricText:{flex:1,minWidth:0,gap:2},
   label:{fontSize:12,lineHeight:18},
-  value:{fontSize:16,fontWeight:'800',fontVariant:['tabular-nums']},
+  value:{fontSize:16,lineHeight:22,fontWeight:'600',fontVariant:['tabular-nums']},
   track:{height:4,borderRadius:2,marginTop:4,overflow:'hidden'},
   fill:{height:'100%',borderRadius:2},
 });

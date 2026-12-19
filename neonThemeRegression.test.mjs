@@ -3,7 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { colorSchemes, getLayoutTokens } from './AvaTheme.ts';
+import {
+  colorSchemes,
+  defaultColorScheme,
+  defaultLayoutTheme,
+  getLayoutTokens,
+  layoutThemeIds,
+  resolveCardSurface,
+  resolveStoredTheme,
+} from './AvaTheme.ts';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const read = (file) => fs.readFileSync(path.join(dir, file), 'utf8');
@@ -102,4 +110,52 @@ test('Android home screen components no longer hardcode static blue Neon chrome'
   }
   assert.equal(wsSrc.includes('#070b14'), false, 'VpnWorkspace.tsx must not hardcode #070b14');
   assert.match(read('App.tsx'), /avatun\.appTheme\.v1/, 'Android theme persistence key remains intact');
+});
+
+test('Optional Glass theme is separately selectable, distinct per scheme, has opaque fallbacks, and leaves defaults unchanged', () => {
+  assert.deepEqual([...layoutThemeIds], ['neon', 'atlas', 'glass']);
+  assert.equal(defaultLayoutTheme, 'neon');
+  assert.equal(defaultColorScheme, 'teal');
+
+  // Defaults & legacy persistence unchanged
+  assert.deepEqual(resolveStoredTheme(null, null), { layoutTheme: 'neon', colorScheme: 'teal' });
+  assert.deepEqual(resolveStoredTheme(null, 'atlas'), { layoutTheme: 'atlas', colorScheme: 'teal' });
+  assert.deepEqual(resolveStoredTheme('{"layoutTheme":"glass","colorScheme":"rose"}', null), {
+    layoutTheme: 'glass',
+    colorScheme: 'rose',
+  });
+  assert.deepEqual(resolveStoredTheme('{"layoutTheme":"glass","colorScheme":"unknown"}', null), {
+    layoutTheme: 'glass',
+    colorScheme: 'teal',
+  });
+  assert.deepEqual(resolveStoredTheme('{not-json', 'atlas'), { layoutTheme: 'atlas', colorScheme: 'teal' });
+
+  const hex6 = /^#[0-9a-f]{6}$/i;
+  for (const scheme of colorSchemes) {
+    const glass = getLayoutTokens('glass', scheme.id);
+    assert.equal(glass.isGlass, true);
+    assert.equal(glass.isDark, true);
+    assert.equal(glass.isNeon, false);
+    assert.ok(glass.glass, `glass tokens defined for ${scheme.id}`);
+    // Every base token and explicit opaque fallback must be a readable 6-digit hex color
+    for (const token of [
+      glass.page,
+      glass.panel,
+      glass.panelAlt,
+      glass.raised,
+      glass.nav,
+      glass.field,
+      glass.glass.opaqueCard,
+      glass.glass.opaqueCardAlt,
+      glass.glass.opaqueBorder,
+    ]) {
+      assert.match(token, hex6, `Expected opaque hex fallback for glass/${scheme.id}, got ${token}`);
+    }
+    const translucent = resolveCardSurface(glass, { translucent: true });
+    const opaque = resolveCardSurface(glass, { translucent: false });
+    assert.match(translucent.backgroundColor, /^rgba\(/);
+    assert.ok(translucent.topHighlight, 'Glass translucent surface carries hairline top highlight');
+    assert.match(opaque.backgroundColor, hex6, 'Glass opaque fallback returns solid hex surface');
+    assert.equal(opaque.topHighlight, undefined);
+  }
 });

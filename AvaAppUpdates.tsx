@@ -117,7 +117,7 @@ function Action({name, onPress, disabled, palette}: {
     onPress={onPress} style={({pressed})=>[styles.action,{borderColor:palette.line,
       backgroundColor:pressed?palette.raised:palette.panelAlt,
       borderRadius:palette.controlRadius,opacity:disabled ? 0.5 : 1}]}>
-    <Text textBreakStrategy="simple" numberOfLines={1} style={{color:palette.ink,fontWeight:'700',fontSize:13,textAlign:'center'}}>{name}</Text>
+    <Text textBreakStrategy="simple" numberOfLines={1} style={{color:palette.ink,fontWeight:'600',fontSize:13,textAlign:'center'}}>{name}</Text>
   </Pressable>;
 }
 
@@ -178,9 +178,9 @@ export function AvaAppUpdateSettings({updater,language,palette}: DisplayProps) {
 }
 
 const styles = StyleSheet.create({
-  banner:{marginHorizontal:12,marginBottom:8,padding:10,borderWidth:1,gap:5},
-  panel:{padding:14,borderWidth:1,gap:10},
-  text:{fontSize:15,fontWeight:'800'},
+  banner:{marginHorizontal:16,marginBottom:8,padding:12,borderWidth:1,gap:8},
+  panel:{padding:16,borderWidth:1,gap:12},
+  text:{fontSize:15,lineHeight:22,fontWeight:'600'},
   rtl:{textAlign:'right',writingDirection:'rtl'},
   row:{direction:'ltr',flexDirection:'row',flexWrap:'wrap',gap:8},
   rowRtl:{flexDirection:'row-reverse'},

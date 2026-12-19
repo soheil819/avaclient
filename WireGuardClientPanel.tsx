@@ -157,7 +157,7 @@ export default function WireGuardClientPanel({palette,available,busy,phase,onCon
     <Pressable key={label} accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={action}
       style={({pressed})=>[wgStyles.btn,{borderRadius:palette.controlRadius,borderColor:primary?palette.accent:danger?palette.danger:palette.line,
         backgroundColor:primary?palette.accent:danger?palette.dangerSoft:palette.panelAlt},pressed&&!disabled&&wgStyles.pressed,disabled&&{opacity:.55}]}>
-      <Text style={[wgStyles.btnText,{color:primary?palette.actionInk:danger?palette.danger:palette.ink,fontWeight:primary?'800':'700'}]}>{label}</Text>
+      <Text style={[wgStyles.btnText,{color:primary?palette.actionInk:danger?palette.danger:palette.ink,fontWeight:'600'}]}>{label}</Text>
     </Pressable>;
   const locked=working||busy;
   return <View style={wgStyles.wrap}>
@@ -214,22 +214,22 @@ export default function WireGuardClientPanel({palette,available,busy,phase,onCon
 }
 
 const wgStyles=StyleSheet.create({
-  title:{fontSize:19,fontWeight:'800'},
-  note:{fontSize:13,lineHeight:21},
-  card:{borderWidth:1,padding:14,gap:10},
-  heading:{fontSize:15.5,fontWeight:'800'},
-  statusText:{fontSize:14,fontWeight:'700'},
+  title:{fontSize:18,lineHeight:26,fontWeight:'600'},
+  note:{fontSize:13.5,lineHeight:21},
+  card:{borderWidth:1,padding:16,gap:12},
+  heading:{fontSize:15.5,lineHeight:22,fontWeight:'600'},
+  statusText:{fontSize:14,lineHeight:20,fontWeight:'600'},
   metricsRow:{direction:'ltr',gap:8},
-  metricCell:{flex:1,minWidth:0,paddingHorizontal:10,paddingVertical:8,borderWidth:StyleSheet.hairlineWidth,gap:2},
-  metricLabel:{fontSize:11.5},
-  metricValue:{fontSize:14.5,fontWeight:'800',fontVariant:['tabular-nums']},
-  errorBox:{paddingHorizontal:12,paddingVertical:9,borderWidth:1},
+  metricCell:{flex:1,minWidth:0,paddingHorizontal:12,paddingVertical:10,borderWidth:StyleSheet.hairlineWidth,gap:4},
+  metricLabel:{fontSize:12,lineHeight:17},
+  metricValue:{fontSize:15,lineHeight:21,fontWeight:'600',fontVariant:['tabular-nums']},
+  errorBox:{paddingHorizontal:12,paddingVertical:10,borderWidth:1},
   error:{fontSize:13.5,lineHeight:20},
   row:{direction:'ltr',flexWrap:'wrap',gap:8},
-  wrap:{gap:10},
-  btn:{paddingHorizontal:12,paddingVertical:8,minHeight:44,justifyContent:'center',borderWidth:1},
+  wrap:{gap:12},
+  btn:{paddingHorizontal:14,paddingVertical:8,minHeight:44,justifyContent:'center',borderWidth:1},
   pressed:{opacity:.78},
   btnText:{textAlign:'center'},
-  field:{minHeight:48,padding:10,borderWidth:1},
+  field:{minHeight:48,padding:12,borderWidth:1},
   config:{minHeight:160,textAlign:'left',textAlignVertical:'top',writingDirection:'ltr',fontFamily:'monospace'},
 });

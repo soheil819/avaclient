@@ -74,19 +74,19 @@ export default function XrayQrPreview({data, onClose, layoutTheme, colorScheme, 
         {!!error && <Text accessibilityLiveRegion="polite" style={[styles.note,textDirection,{color:palette.danger}]}>{error}</Text>}
         {drawing && nativeQr?.share && <Pressable accessibilityRole="button" disabled={sharing}
           onPress={() => void share()} style={({pressed})=>[styles.button,{backgroundColor:palette.accent,borderRadius:palette.controlRadius},pressed&&!sharing&&styles.pressed,sharing&&styles.faded]}>
-          <Text style={{color:palette.actionInk,fontWeight:'800'}}>{sharing ? t("در حال آماده‌سازی…") : t("اشتراک‌گذاری تصویر QR")}</Text>
+          <Text style={{color:palette.actionInk,fontWeight:'600'}}>{sharing ? t("در حال آماده‌سازی…") : t("اشتراک‌گذاری تصویر QR")}</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" disabled={sharing} onPress={hide}
           style={({pressed})=>[styles.button,{backgroundColor:palette.panelAlt,borderColor:palette.line,borderWidth:1,borderRadius:palette.controlRadius},pressed&&!sharing&&styles.pressed,sharing&&styles.faded]}>
-          <Text style={{color:palette.ink,fontWeight:'700'}}>{t("بستن")}</Text>
+          <Text style={{color:palette.ink,fontWeight:'600'}}>{t("بستن")}</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
   </Modal>;
 }
 const styles = StyleSheet.create({
-  root:{flex:1},content:{padding:22,gap:16},
-  title:{fontSize:22,fontWeight:'800',textAlign:'right'},note:{fontSize:14,lineHeight:22,textAlign:'right'},
+  root:{flex:1},content:{padding:20,gap:16},
+  title:{fontSize:21,lineHeight:30,fontWeight:'600',textAlign:'right'},note:{fontSize:14,lineHeight:22,textAlign:'right'},
   qrFrame:{alignSelf:'center',backgroundColor:'#ffffff',padding:12,borderRadius:16},
   button:{minHeight:48,padding:12,alignItems:'center',justifyContent:'center'},
   pressed:{opacity:.78},faded:{opacity:.58},
